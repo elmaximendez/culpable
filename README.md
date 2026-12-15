@@ -1,0 +1,63 @@
+# Culpable
+
+*Detective de la mezcla, con foco en la voz principal.*
+
+Algo suena mal y no sabés qué es. Culpable investiga la mezcla como un caso policial y te devuelve los sospechosos, ordenados de más a menos culpable, con el arreglo concreto para cada uno. La voz principal es **la víctima**; el resto de las pistas son sospechosos.
+
+Esta es la **v1**: sin ARA, con foco en **sibilancia y aspereza** de la voz. El concepto completo está en el documento del proyecto (`culpable.md`).
+
+## Las tres piezas
+
+| Plugin | Dónde va | Qué hace |
+|---|---|---|
+| **Culpable Victima** | Al final de la cadena de la voz principal | Modo investigación: escucha la toma entera, aprende el perfil de la voz, encuentra cada ese y cada vocal que raspa, la alinea con la letra y arma la **Sala de evidencias**. |
+| **Culpable Testigo** | Último en cada pista, en los retornos de reverb y delay, y (opcional) entre plugins de la cadena de la voz | No procesa nada. Reporta lo que pasa en su pista. Ejecuta recortes cuando el Detective dicta una sentencia. |
+| **Culpable Detective** | En el master, **primero** en la cadena | Apretás **¡ALTO!** (o la tecla M, o el parámetro "Marcar" mapeado a una tecla del DAW) y analiza los últimos 2 segundos: escena del crimen, análisis forense, rueda de reconocimiento y veredicto. |
+
+## Cómo se usa (v1)
+
+1. Poné un **Testigo** último en cada pista y en los retornos de efectos. En la plaquita elegí la posición ("Pista", "Retorno de reverb o delay" o "Cadena de la voz: paso N").
+2. Para la **cadena de custodia**, poné un Testigo **primero** en la cadena de la voz ("paso 1") y la **Víctima** al final. Si querés saber qué plugin rompió las eses, sumá Testigos entre plugin y plugin (paso 2, 3...).
+3. En la Víctima pegá la letra, elegí el género (código penal) y apretá **Abrir el caso**. Reproducí la toma entera. Al parar, se abre el expediente.
+4. En la **Sala de evidencias** cada ese es una bolsa con su fader. Ordenalas por peligro, escuchalas solas o en contexto (con el transporte parado), seleccioná varias (clic, Shift+clic, Cmd/Ctrl+clic) y bajalas juntas.
+5. **Sentencia sugerida** pone cada fader según el género sin pasar la constitución. **Ejecutar sentencia** la aplica. **Apelar** compara antes y después al mismo volumen; **Deshacer** vuelve atrás.
+6. En el master, el **Detective** te dice quién tiene la culpa de cada síntoma (barro, chillido, sibilancia, retumbe, tapa la voz) y, con **Ejecutar sentencia**, aplica el arreglo en el Testigo de cada culpable (por ejemplo, un recorte cortito en el hi-hat sólo cuando cae sobre una ese).
+
+## Cómo funciona por dentro
+
+- **Comisaría** (`source/core/Comisaria.*`): memoria compartida (archivo mapeado en `/tmp/culpable` o `%TEMP%\Culpable`) donde todas las instancias publican su espectro. Funciona aunque el DAW cargue cada plugin en un proceso distinto.
+- **Sincronización**: cada instancia corta su audio en cuadros FFT alineados a la línea de tiempo del DAW (un cuadro termina en cada múltiplo de 1024 muestras), así el cuadro N de cada Testigo y del Detective son el mismo instante.
+- **Porcentajes**: no se compara la energía de cada pista por separado. Se **proyecta** cada pista sobre el master en cada bin (`Re(X·M*) / |M|²`), así los porcentajes suman 100 y una pista que cancela aparece en negativo. Antes se estima el fader y el paneo de cada pista (mínimos cuadrados no negativos sobre los últimos ~4 s), porque el Testigo escucha antes del fader.
+- **Eses**: la Víctima baja cada ese con ganancia de banda completa y fundidos de 3 ms (sin crossover ni EQ), así que si no tocás un fader el audio queda idéntico. La aspereza se trata con un EQ dinámico que actúa sólo en esa vocal.
+- **Letra**: se alinea por secuencia (programación dinámica entre las consonantes que pueden sonar como ese y los eventos detectados). Es una aproximación: la alineación forzada fonema a fonema queda para una próxima versión.
+- **Evidencia alterada**: la Víctima guarda una huella de nivel cada 256 muestras y la compara con lo que suena; si cambia, avisa.
+
+## Compilar
+
+Requiere CMake 3.22+ y un compilador C++20. JUCE 9.0.7 se descarga solo.
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+```
+
+- **Mac**: genera VST3 y AU universales (arm64 + x86_64), en `build/*_artefacts/Release/`. Copialos a `~/Library/Audio/Plug-Ins/VST3` y `~/Library/Audio/Plug-Ins/Components`.
+- **Windows**: genera VST3. Copialos a `C:\Program Files\Common Files\VST3`.
+- **GitHub Actions** compila Mac, Windows y Linux en cada push y deja los plugins como artefactos descargables (pestaña *Actions*). Los binarios de Mac no están firmados: la primera vez puede hacer falta `xattr -dr com.apple.quarantine <plugin>`.
+
+### Pruebas
+
+- `CulpablePruebas`: letra, detección de eses, proyección y comisaría.
+- `CulpableBanco`: una sesión simulada con Víctima, Testigos y Detective (sin DAW), que además guarda capturas de las tres ventanas.
+
+## Pendiente (próximas versiones)
+
+- ARA en la Víctima (v2): análisis instantáneo, reanálisis de lo editado y sentencias que se mueven con la región.
+- Alineación fonética real de la letra (español e inglés) y separación más fina de eses duras.
+- Delitos que faltan: palabras asesinadas, asfixia, desaparición en el estribillo, fuego amigo, suplantación, falso testimonio, prueba en el celular, abuso de autoridad.
+- Síntomas "Se cae en mono" y "Pega en el limitador", modos Patrulla, Reconstrucción de los hechos y Tablero de corcho.
+- Calibrar los perfiles por género con tomas reales.
+
+## Licencia de JUCE
+
+JUCE se usa bajo AGPLv3 o licencia comercial. Para vender Culpable hace falta una licencia comercial de JUCE (la Starter es gratis por debajo de cierto nivel de facturación).

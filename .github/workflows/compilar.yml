@@ -1,0 +1,66 @@
+name: Compilar
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  compilar:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nombre: macOS
+            os: macos-14
+          - nombre: Windows
+            os: windows-latest
+          - nombre: Linux
+            os: ubuntu-24.04
+    name: ${{ matrix.nombre }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependencias (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev \
+            libxext-dev libxcomposite-dev libxi-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev \
+            libgtk-3-dev libwebkit2gtk-4.1-dev xvfb ninja-build
+
+      - name: Configurar
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compilar
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Pruebas
+        if: runner.os == 'Linux'
+        run: |
+          ./build/CulpablePruebas_artefacts/Release/CulpablePruebas
+          xvfb-run -a ./build/CulpableBanco_artefacts/Release/CulpableBanco capturas
+
+      - name: Capturas
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Culpable-capturas
+          path: capturas/*.png
+
+      - name: Juntar plugins
+        shell: bash
+        run: |
+          mkdir -p salida
+          shopt -s nullglob
+          for p in build/*_artefacts/Release/VST3/*.vst3 build/*_artefacts/Release/AU/*.component; do
+            cp -R "$p" salida/
+          done
+          ls -la salida
+
+      - name: Subir plugins
+        uses: actions/upload-artifact@v4
+        with:
+          name: Culpable-${{ matrix.nombre }}
+          path: salida
