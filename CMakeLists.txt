@@ -45,7 +45,7 @@ function(culpable_configurar destino)
     endif()
     target_link_libraries(${destino}
         PRIVATE juce::juce_audio_utils juce::juce_dsp
-        PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
+        PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 endfunction()
 
 # --- Víctima: al final de la cadena de la voz principal -----------------------
