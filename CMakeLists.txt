@@ -140,4 +140,6 @@ if(CULPABLE_TESTS)
         source/detective/DetectiveEditor.cpp)
     culpable_configurar(CulpableBanco)
     target_compile_definitions(CulpableBanco PRIVATE CULPABLE_BANCO=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+    # Usa main() de consola también en Windows
+    set_target_properties(CulpableBanco PROPERTIES WIN32_EXECUTABLE FALSE)
 endif()
