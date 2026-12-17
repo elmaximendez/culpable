@@ -302,6 +302,9 @@ void VictimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     const auto pos = leerPosicion (getPlayHead());
     const bool corre = pos.valida && pos.reproduciendo;
     reproduciendoAhora.store (corre, std::memory_order_relaxed);
+    cabezalValido.store (pos.valida, std::memory_order_relaxed);
+    if (pos.valida)
+        posicionCabezal.store (pos.muestra, std::memory_order_relaxed);
 
     if ((int) gananciasBloque.size() < n)
         return; // bloque más grande de lo anunciado: no reservamos memoria en audio
@@ -560,7 +563,7 @@ juce::String VictimaProcessor::resumen() const
 {
     if (caso.empty())
         return estadoActual.load() == Estado::casoAbierto ? T ("Expediente abierto: no encontré eses ni asperezas en esta toma.")
-                                                         : T ("Sin caso abierto. Pegá la letra y apretá \"Abrir el caso\".");
+                                                         : T ("Sin caso abierto. Apretá \"Abrir el caso\" y reproducí la toma entera.");
     int suaves = 0, duras = 0, asp = 0, peligrosas = 0;
     for (auto& e : caso)
     {

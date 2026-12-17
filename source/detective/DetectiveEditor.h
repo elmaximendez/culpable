@@ -35,7 +35,7 @@ private:
 
     juce::TextButton alto { T ("¡ALTO! Analizar los últimos 2 segundos") };
     juce::ComboBox sintoma, genero;
-    juce::ToggleButton sobrio { "Modo sobrio" };
+    juce::ToggleButton sobrio { "Sobrio" };
     estilo::MaquinaDeEscribir informe;
     juce::TextButton ejecutar { "Ejecutar sentencia" }, apelarAntes { "Antes" }, apelarDespues { T ("Después") }, deshacer { "Deshacer" };
 

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../core/Estilo.h"
-#include "SalaEvidencias.h"
+#include "LineaDeEses.h"
 #include "VictimaProcessor.h"
 
 namespace culpable
@@ -40,32 +40,38 @@ private:
         juce::ToggleButton noMostrar { T ("No volver a mostrar") };
     };
 
+    void refrescarFicha();
+    std::vector<int> objetivo() const; // las elegidas, o la que suena si no hay ninguna elegida
+
     VictimaProcessor& proc;
     estilo::LookAndFeel laf;
     juce::TooltipWindow tooltips { this, 600 };
 
+    // Cabecera
     estilo::Plaquita plaquita;
-    juce::Label etiquetaArtista, etiquetaGenero;
     juce::TextEditor artista;
     juce::ComboBox genero;
-    juce::ToggleButton sobrio { "Modo sobrio" };
+    juce::ToggleButton sobrio { "Sobrio" };
 
-    juce::TextEditor letra;
+    // Caso
     juce::TextButton botonAbrir { "Abrir el caso" };
     juce::TextButton botonCancelar { "Cancelar" };
-    estilo::MaquinaDeEscribir informe, cadena;
+    estilo::MaquinaDeEscribir informe;
+    juce::Label cadena;
+    juce::TextButton reabrir { "Reabrir caso" };
 
-    juce::TextButton filtroTodas { "Todas" }, filtroSuaves { "Suaves" }, filtroDuras { "Duras" }, filtroAsp { "Asperezas" };
-    juce::ComboBox orden;
-    juce::TextButton bajar { T ("−1 dB") }, subir { "+1 dB" }, todas { "Seleccionar todas" };
-    juce::Label etiquetaSeleccion;
-    SalaEvidencias sala;
+    // Línea de eses y ficha de lo elegido
+    LineaDeEses linea;
+    juce::Slider ajuste;
+    float ajustePrevio = 0.0f;
+    juce::TextButton sola { "Sola" }, contexto { "Contexto" }, todas { "Todas" };
 
-    juce::TextButton sugerida { "Sentencia sugerida" }, ejecutar { "Ejecutar sentencia" };
+    // Sentencia
+    juce::TextButton sugerida { "Sugerida" }, ejecutar { "Ejecutar sentencia" };
     juce::TextButton apelarAntes { "Antes" }, apelarDespues { T ("Después") }, deshacer { "Deshacer" };
 
-    juce::TextButton reabrir { "Reabrir caso" };
     std::unique_ptr<VentanaPrevia> ventanaPrevia;
+    juce::Rectangle<int> zonaCaso, zonaLinea, zonaFicha, zonaTextoFicha, zonaAlerta;
 
     int versionVista = -1;
     VictimaProcessor::Estado estadoVisto = VictimaProcessor::Estado::sinCaso;

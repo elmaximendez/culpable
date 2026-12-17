@@ -161,19 +161,32 @@ void DetectiveEditor::paint (juce::Graphics& g)
 {
     g.fillAll (color::fondo);
 
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.035f), (float) getWidth() * 0.5f, 60.0f,
+                                             juce::Colours::transparentWhite, (float) getWidth() * 0.5f, (float) getHeight() * 0.8f, true));
+    g.fillRect (getLocalBounds().withTrimmedTop (60));
+
     auto cab = getLocalBounds().removeFromTop (60).toFloat();
     g.setColour (color::pared);
     g.fillRect (cab);
+    g.setColour (juce::Colours::black.withAlpha (0.6f));
+    g.drawHorizontalLine (59, 0.0f, (float) getWidth());
+    auto marca = cab.reduced (18.0f, 0.0f);
     g.setColour (color::rojo);
-    g.setFont (titulo (30.0f));
-    g.drawText ("CULPABLE", cab.reduced (18.0f, 0.0f), juce::Justification::centredLeft);
-    g.setColour (color::tiza);
-    g.setFont (maquina (15.0f, true));
-    g.drawText (T ("DETECTIVE · master"), cab.reduced (18.0f, 0.0f).withTrimmedLeft (178.0f), juce::Justification::centredLeft);
+    g.setFont (titulo (22.0f).withExtraKerningFactor (0.08f));
+    g.drawText ("CULPABLE", marca.removeFromLeft (140.0f), juce::Justification::centredLeft);
+    g.setColour (color::manilaOscuro);
+    g.fillRect (marca.removeFromLeft (1.0f).reduced (0.0f, 20.0f));
+    marca.removeFromLeft (12.0f);
+    g.setColour (color::tinta);
+    g.setFont (rotulo (12.0f));
+    g.drawText (T ("DETECTIVE"), marca.removeFromLeft (100.0f), juce::Justification::centredLeft);
+    auto estado = marca.removeFromLeft (220.0f);
     g.setColour (testigos > 0 ? color::verde : color::gris);
-    g.setFont (maquina (12.0f, true));
+    g.fillEllipse (juce::Rectangle<float> (6.0f, 6.0f).withCentre ({ estado.getX() + 4.0f, estado.getCentreY() }));
+    g.setFont (maquina (12.0f));
+    g.setColour (color::gris);
     g.drawText (juce::String (testigos) + (testigos == 1 ? T (" testigo conectado") : T (" testigos conectados")),
-                cab.reduced (18.0f, 0.0f).withTrimmedLeft (420.0f).removeFromLeft (220.0f), juce::Justification::centredLeft);
+                estado.withTrimmedLeft (14.0f), juce::Justification::centredLeft);
 
     dibujarEscena (g, zonaEscena.toFloat());
     dibujarForense (g, zonaForense.toFloat());
@@ -185,12 +198,17 @@ void DetectiveEditor::paint (juce::Graphics& g)
     auto pie = getLocalBounds().removeFromBottom (58).toFloat();
     g.setColour (color::pared);
     g.fillRect (pie);
+    g.setColour (juce::Colours::black.withAlpha (0.6f));
+    g.drawHorizontalLine ((int) pie.getY(), 0.0f, (float) getWidth());
 }
 
 void DetectiveEditor::dibujarEscena (juce::Graphics& g, juce::Rectangle<float> r)
 {
-    g.setColour (juce::Colour (0xff101114));
-    g.fillRect (r);
+    dibujarSombra (g, r, 10.0f);
+    g.setColour (color::hundido);
+    g.fillRoundedRectangle (r, 10.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.05f));
+    g.drawRoundedRectangle (r, 10.0f, 1.0f);
 
     const auto picos = proc.escena();
     const auto& v = proc.veredicto();
@@ -223,23 +241,25 @@ void DetectiveEditor::dibujarEscena (juce::Graphics& g, juce::Rectangle<float> r
     const auto etiqueta = T ("Evidencia #") + juce::String (proc.numeroEvidencia()).paddedLeft ('0', 2)
                         + (v.ok ? T (" · ") + formatoTiempoMs ((double) v.posFin / v.sampleRate) : juce::String());
     auto e = juce::Rectangle<float> (r.getRight() - 250.0f, r.getY() + 24.0f, 220.0f, 24.0f);
-    g.setColour (juce::Colours::white);
-    g.fillRect (e);
-    g.setColour (color::tinta);
+    dibujarSombra (g, e, 5.0f, 0.6f);
+    g.setColour (color::manila.brighter (0.1f));
+    g.fillRoundedRectangle (e, 5.0f);
+    g.setColour (color::tiza);
     g.setFont (maquina (12.0f, true));
     g.drawText (etiqueta, e, juce::Justification::centred);
 }
 
 void DetectiveEditor::dibujarForense (juce::Graphics& g, juce::Rectangle<float> r)
 {
-    g.setColour (juce::Colour (0xff0c1a14));
-    g.fillRect (r);
-    g.setColour (color::verde.withAlpha (0.25f));
-    g.drawRect (r, 1.0f);
+    dibujarSombra (g, r, 10.0f);
+    g.setColour (juce::Colour (0xff0a1410));
+    g.fillRoundedRectangle (r, 10.0f);
+    g.setColour (color::verde.withAlpha (0.18f));
+    g.drawRoundedRectangle (r, 10.0f, 1.0f);
 
     g.setColour (color::verde.withAlpha (0.8f));
-    g.setFont (maquina (11.0f, true));
-    g.drawText (T ("ANÁLISIS FORENSE"), r.reduced (8.0f, 4.0f).removeFromTop (14.0f), juce::Justification::centredLeft);
+    g.setFont (rotulo (10.0f));
+    g.drawText (T ("ANÁLISIS FORENSE"), r.reduced (12.0f, 6.0f).removeFromTop (14.0f), juce::Justification::centredLeft);
 
     const auto& v = proc.veredicto();
     if (! v.ok || v.espectroDb.empty())
@@ -305,19 +325,20 @@ void DetectiveEditor::dibujarForense (juce::Graphics& g, juce::Rectangle<float> 
 void DetectiveEditor::dibujarRueda (juce::Graphics& g, juce::Rectangle<float> r)
 {
     // Pared de alturas
-    g.setColour (color::pared);
-    g.fillRect (r);
+    dibujarTarjeta (g, r);
     g.setColour (color::tiza.withAlpha (0.12f));
     g.setFont (maquina (10.0f));
     for (int i = 0; i <= 6; ++i)
     {
         const float y = r.getBottom() - 30.0f - (float) i * (r.getHeight() - 50.0f) / 6.0f;
+        if (y < r.getY() + 34.0f)
+            continue;
         g.drawHorizontalLine ((int) y, r.getX(), r.getRight());
         g.drawText (juce::String (150 + i * 10), juce::Rectangle<float> (r.getX() + 4.0f, y - 12.0f, 30.0f, 12.0f), juce::Justification::left);
     }
-    g.setColour (color::tiza.withAlpha (0.5f));
-    g.setFont (maquina (11.0f, true));
-    g.drawText (T ("RUEDA DE RECONOCIMIENTO"), r.reduced (8.0f, 4.0f).removeFromTop (14.0f), juce::Justification::centredLeft);
+    g.setColour (color::gris);
+    g.setFont (rotulo (10.0f));
+    g.drawText (T ("RUEDA DE RECONOCIMIENTO"), r.reduced (12.0f, 8.0f).removeFromTop (14.0f), juce::Justification::centredLeft);
 
     const auto& v = proc.veredicto();
     if (! v.ok || v.sospechosos.empty())
@@ -387,8 +408,8 @@ void DetectiveEditor::resized()
 {
     auto r = getLocalBounds();
     auto cab = r.removeFromTop (60).reduced (14, 15);
-    sobrio.setBounds (cab.removeFromRight (120));
-    cab.removeFromRight (8);
+    sobrio.setBounds (cab.removeFromRight (90));
+    cab.removeFromRight (12);
     genero.setBounds (cab.removeFromRight (210));
 
     auto pie = r.removeFromBottom (58).reduced (14, 12);

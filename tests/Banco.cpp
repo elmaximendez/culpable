@@ -312,7 +312,7 @@ int main (int argc, char** argv)
         VictimaProcessor copia;
         copia.setStateInformation (estado.getData(), (int) estado.getSize());
         CHEQUEAR (copia.evidencias().size() == se.victima.evidencias().size() && ! copia.evidencias().front().clip.empty(),
-                  "la Sala de evidencias vuelve con el proyecto (" + juce::String ((int) estado.getSize() / 1024) + " KB)");
+                  "las eses vuelven con el proyecto (" + juce::String ((int) estado.getSize() / 1024) + " KB)");
     }
 
     std::cout << "Capturas\n";

@@ -10,10 +10,10 @@ TestigoEditor::TestigoEditor (TestigoProcessor& p) : AudioProcessorEditor (p), p
     setLookAndFeel (&laf);
 
     nombre.setEditable (false, true, false);
-    nombre.setFont (maquina (14.0f, true));
-    nombre.setColour (juce::Label::textColourId, color::tinta);
-    nombre.setColour (juce::Label::textWhenEditingColourId, color::tinta);
-    nombre.setColour (juce::Label::backgroundWhenEditingColourId, juce::Colour (0xfff4ecd6));
+    nombre.setFont (titulo (16.0f));
+    nombre.setColour (juce::Label::textColourId, color::tiza);
+    nombre.setColour (juce::Label::textWhenEditingColourId, color::tiza);
+    nombre.setColour (juce::Label::backgroundWhenEditingColourId, color::hundido);
     nombre.setTooltip (T ("Doble clic para cambiar el nombre (si el DAW no lo manda solo)"));
     nombre.onTextChange = [this] { proc.setNombreManual (nombre.getText()); };
     addAndMakeVisible (nombre);
@@ -41,7 +41,7 @@ TestigoEditor::TestigoEditor (TestigoProcessor& p) : AudioProcessorEditor (p), p
     addAndMakeVisible (anular);
 
     proc.addChangeListener (this);
-    setSize (320, 178);
+    setSize (340, 200);
     sincronizar();
     startTimerHz (20);
 }
@@ -66,54 +66,52 @@ void TestigoEditor::sincronizar()
 void TestigoEditor::paint (juce::Graphics& g)
 {
     g.fillAll (color::fondo);
-    auto r = getLocalBounds().toFloat().reduced (8.0f);
+    auto r = getLocalBounds().toFloat().reduced (10.0f);
+    dibujarTarjeta (g, r, 12.0f);
 
-    // Plaquita de identificación
-    g.setColour (color::manila);
-    g.fillRoundedRectangle (r, 6.0f);
-    g.setColour (color::manilaOscuro);
-    g.drawRoundedRectangle (r, 6.0f, 2.0f);
-
-    auto cab = r.reduced (12.0f, 8.0f).removeFromTop (30.0f);
-    g.setColour (color::tinta);
-    g.setFont (maquina (11.0f, true));
-    g.drawText (T ("CULPABLE · TESTIGO"), cab.removeFromTop (12.0f), juce::Justification::centredLeft);
+    auto cab = r.reduced (16.0f, 12.0f).removeFromTop (14.0f);
     g.setColour (color::rojo);
-    g.setFont (titulo (24.0f));
-    g.drawText ("#" + juce::String (proc.numero()).paddedLeft ('0', 2), r.reduced (12.0f, 6.0f).removeFromTop (34.0f),
+    g.fillRoundedRectangle (cab.removeFromLeft (3.0f).reduced (0.0f, 1.0f), 1.5f);
+    cab.removeFromLeft (8.0f);
+    g.setColour (color::gris);
+    g.setFont (rotulo (10.0f));
+    g.drawText (T ("CULPABLE · TESTIGO"), cab, juce::Justification::centredLeft);
+    g.setColour (color::rojo);
+    g.setFont (titulo (22.0f));
+    g.drawText ("#" + juce::String (proc.numero()).paddedLeft ('0', 2), r.reduced (16.0f, 8.0f).removeFromTop (32.0f),
                 juce::Justification::topRight);
 
     // Medidor
-    g.setColour (color::tinta.withAlpha (0.2f));
-    g.fillRect (medidor);
+    g.setColour (color::hundido);
+    g.fillRoundedRectangle (medidor.toFloat(), 2.0f);
     const float n = juce::jlimit (0.0f, 1.0f, (proc.nivelDb() + 60.0f) / 60.0f);
-    g.setColour (n > 0.95f ? color::rojo : color::verde);
-    g.fillRect (medidor.toFloat().withWidth ((float) medidor.getWidth() * n));
+    g.setColour (n > 0.95f ? color::rojo : color::verde.withAlpha (0.85f));
+    g.fillRoundedRectangle (medidor.toFloat().withWidth ((float) medidor.getWidth() * n), 2.0f);
 
     // Sentencia
-    auto s = getLocalBounds().reduced (20, 0).withTop (130).withHeight (20).toFloat();
-    g.setColour (proc.haySentencia() ? color::rojo : color::tinta.withAlpha (0.6f));
+    auto s = getLocalBounds().reduced (26, 0).withTop (apelar.getY()).withHeight (apelar.getHeight()).toFloat();
+    g.setColour (proc.haySentencia() ? color::rojo : color::gris);
     g.setFont (maquina (11.0f, proc.haySentencia()));
     if (proc.haySentencia())
-        s = s.withTrimmedRight (140.0f);
+        s = s.withTrimmedRight (156.0f);
     g.drawFittedText ((proc.haySentencia() ? T ("SENTENCIA: ") : juce::String()) + proc.textoSentencia(),
                       s.toNearestInt(), juce::Justification::centredLeft, 2, 0.8f);
 }
 
 void TestigoEditor::resized()
 {
-    auto r = getLocalBounds().reduced (20, 16);
-    r.removeFromTop (12);
-    nombre.setBounds (r.removeFromTop (24).withTrimmedRight (60).translated (-4, 0));
-    r.removeFromTop (6);
-    posicion.setBounds (r.removeFromTop (26));
+    auto r = getLocalBounds().reduced (26, 22);
+    r.removeFromTop (16);
+    nombre.setBounds (r.removeFromTop (26).withTrimmedRight (60).translated (-4, 0));
     r.removeFromTop (8);
-    medidor = r.removeFromTop (6);
+    posicion.setBounds (r.removeFromTop (28));
     r.removeFromTop (10);
-    auto abajo = r.removeFromTop (24);
-    anular.setBounds (abajo.removeFromRight (66));
+    medidor = r.removeFromTop (4);
+    r.removeFromTop (10);
+    auto abajo = r.removeFromTop (28);
+    anular.setBounds (abajo.removeFromRight (70));
     abajo.removeFromRight (6);
-    apelar.setBounds (abajo.removeFromRight (66));
+    apelar.setBounds (abajo.removeFromRight (70));
 }
 
 } // namespace culpable

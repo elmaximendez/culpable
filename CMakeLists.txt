@@ -67,7 +67,7 @@ target_sources(CulpableVictima PRIVATE ${CULPABLE_CORE}
     source/victima/Forense.cpp
     source/victima/VictimaProcessor.cpp
     source/victima/VictimaEditor.cpp
-    source/victima/SalaEvidencias.cpp)
+    source/victima/LineaDeEses.cpp)
 culpable_configurar(CulpableVictima)
 
 # --- Testigo: último en cada pista, en retornos y entre plugins de la voz ----
@@ -132,7 +132,7 @@ if(CULPABLE_TESTS)
         source/victima/Forense.cpp
         source/victima/VictimaProcessor.cpp
         source/victima/VictimaEditor.cpp
-        source/victima/SalaEvidencias.cpp
+        source/victima/LineaDeEses.cpp
         source/testigo/TestigoProcessor.cpp
         source/testigo/TestigoEditor.cpp
         source/detective/Investigacion.cpp

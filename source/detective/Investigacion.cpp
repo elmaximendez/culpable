@@ -460,7 +460,7 @@ Veredicto Investigacion::investigar (bus::Comisaria& c, int lugarDet, Sintoma pe
         if (esVoz)
         {
             s.sentencia = sintoma == Sintoma::sibilancia || sintoma == Sintoma::chillido
-                            ? T ("La voz misma: abrí la Sala de evidencias de la Víctima y dictá la sentencia ahí.")
+                            ? T ("La voz misma: abrí la Víctima, elegí las eses en la línea y dictá la sentencia ahí.")
                             : T ("La voz: revisá su EQ en ") + rangoHz (v.info.loHz, v.info.hiHz) + ".";
             continue;
         }
