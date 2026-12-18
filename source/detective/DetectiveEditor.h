@@ -3,6 +3,8 @@
 #include "../core/Estilo.h"
 #include "DetectiveProcessor.h"
 
+#include <map>
+
 namespace culpable
 {
 
@@ -26,6 +28,7 @@ private:
     void dibujarEscena (juce::Graphics&, juce::Rectangle<float>);
     void dibujarForense (juce::Graphics&, juce::Rectangle<float>);
     void dibujarRueda (juce::Graphics&, juce::Rectangle<float>);
+    void dibujarLectura (juce::Graphics&, juce::Rectangle<float>, const juce::String& valor, const juce::String& nombre);
 
     float fase (float desde, float hasta) const;
 
@@ -33,13 +36,14 @@ private:
     estilo::LookAndFeel laf;
     juce::TooltipWindow tooltips { this, 600 };
 
-    juce::TextButton alto { T ("¡ALTO! Analizar los últimos 2 segundos") };
+    estilo::BotonRedondo analizar;
     juce::ComboBox sintoma, genero;
-    juce::ToggleButton sobrio { "Modo sobrio" };
+    juce::ToggleButton sobrio { "Sobrio" };
     estilo::MaquinaDeEscribir informe;
     juce::TextButton ejecutar { "Ejecutar sentencia" }, apelarAntes { "Antes" }, apelarDespues { T ("Después") }, deshacer { "Deshacer" };
 
-    juce::Rectangle<int> zonaEscena, zonaForense, zonaRueda, zonaInforme;
+    juce::Rectangle<int> zonaPantalla, zonaChasis, zonaEscena, zonaCentro, zonaForense, zonaRueda, zonaInforme, zonaPie;
+    std::map<int, float> mostrado; // porcentaje que se ve en cada perilla (se acerca al real de a poco)
     double inicioAnimacion = 0.0;
     int evidenciaVista = 0;
     int testigos = 0;

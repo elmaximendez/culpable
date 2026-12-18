@@ -46,6 +46,10 @@ public:
     int posicion = bus::posPista;
     int paso = 1;
     void setPosicion (int pos, int pasoCadena);
+    /** Tipo de canal elegido a mano (-1 = adivinar por el nombre de la pista). */
+    int tipoManual = -1;
+    int tipo() const { return tipoManual >= 0 ? tipoManual : bus::adivinarTipoCanal (nombre()); }
+    void setTipo (int t);
 
     bool haySentencia() const { return sentencia.activa; }
     juce::String textoSentencia() const;

@@ -10,8 +10,8 @@ DetectiveProcessor::DetectiveProcessor()
                           .withInput ("Entrada", juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Salida", juce::AudioChannelSet::stereo(), true))
 {
-    // Mapeable a una tecla o nota MIDI desde el DAW: al pasar a "on" marca el momento.
-    parametroMarcar = new juce::AudioParameterBool (juce::ParameterID { "marcar", 1 }, T ("Marcar (analizar 2 s)"), false);
+    // Mapeable a una tecla o nota MIDI desde el DAW: al pasar a "on" empieza o termina el análisis.
+    parametroMarcar = new juce::AudioParameterBool (juce::ParameterID { "marcar", 1 }, T ("Analizar / terminar"), false);
     addParameter (parametroMarcar);
 
     for (auto& i : indices)
@@ -61,6 +61,17 @@ void DetectiveProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
     const auto pos = leerPosicion (getPlayHead());
     const bool corre = pos.valida && pos.reproduciendo;
+    if (corre)
+    {
+        // Cada vez que arranca o salta la reproducción, empieza un tramo nuevo.
+        if (pos.muestra != muestraEsperada)
+            inicioTramo.store ((pos.muestra + bus::kSalto - 1) / bus::kSalto, std::memory_order_relaxed);
+        muestraEsperada = pos.muestra + n;
+    }
+    else
+    {
+        muestraEsperada = std::numeric_limits<int64_t>::min();
+    }
 
     // El master entra al análisis tal cual (antes de la compensación de "Apelar").
     const float* x = aMono (buffer, mono);
@@ -98,7 +109,69 @@ void DetectiveProcessor::timerCallback()
     if (comisaria->ok() && lugar >= 0)
         comisaria->latido (lugar);
     if (pedidoMarca.exchange (false))
-        marcar();
+        alternarAnalisis();
+
+    if (escuchando)
+    {
+        recogerCuadros();
+        // El veredicto se rearma en vivo dos veces por segundo.
+        if (++ticksSinJuzgar >= 15 && cuadrosNuevos > 0)
+            juzgarAhora();
+    }
+}
+
+void DetectiveProcessor::recogerCuadros()
+{
+    if (escuchando && comisaria->ok())
+        cuadrosNuevos += inter.recoger (*comisaria, inicioTramo.load (std::memory_order_relaxed));
+}
+
+void DetectiveProcessor::juzgarAhora()
+{
+    ticksSinJuzgar = 0;
+    cuadrosNuevos = 0;
+    const auto& codigo = codigosPenales()[(size_t) juce::jlimit (0, 5, genero)];
+    const auto& x = inter.expediente();
+    ultimo = Investigacion::juzgar (x, (Sintoma) sintoma, codigo);
+
+    // Escena: el nivel del master de todo lo escuchado, comprimido a ~600 puntos.
+    escenaCongelada.clear();
+    const auto& env = x.envolvente;
+    const int puntos = std::min<int> (600, (int) env.size());
+    for (int k = 0; k < puntos; ++k)
+    {
+        const size_t a = (size_t) ((int64_t) k * (int64_t) env.size() / puntos);
+        const size_t b = std::max (a + 1, (size_t) ((int64_t) (k + 1) * (int64_t) env.size() / puntos));
+        float pico = -200.0f;
+        for (size_t i = a; i < b && i < env.size(); ++i)
+            pico = std::max (pico, env[i]);
+        escenaCongelada.push_back (std::pow (10.0f, pico / 20.0f));
+    }
+    sendChangeMessage();
+}
+
+void DetectiveProcessor::empezarAnalisis()
+{
+    if (! comisaria->ok())
+        return;
+    inter.empezar (*comisaria, lugar);
+    escuchando = true;
+    ticksSinJuzgar = 0;
+    cuadrosNuevos = 0;
+    ultimo = {};
+    ultimo.error = T ("Escuchando. Dale play y dejá sonar la parte que molesta (o el tema entero).");
+    escenaCongelada.clear();
+    ++evidencia;
+    sendChangeMessage();
+}
+
+void DetectiveProcessor::terminarAnalisis()
+{
+    if (! escuchando)
+        return;
+    recogerCuadros();
+    escuchando = false;
+    juzgarAhora();
 }
 
 int DetectiveProcessor::testigosConectados() const

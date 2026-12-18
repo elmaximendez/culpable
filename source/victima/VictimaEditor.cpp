@@ -9,9 +9,9 @@ using namespace estilo;
 
 namespace
 {
-constexpr int kCabecera = 64;
-constexpr int kAnchoIzq = 310;
-constexpr int kPie = 64;
+constexpr int kCabecera = 56;
+constexpr int kPie = 60;
+constexpr int kMargen = 16;
 } // namespace
 
 // ============================================================================
@@ -29,9 +29,6 @@ VictimaEditor::VentanaPrevia::VentanaPrevia()
     todavia.onClick = [this] { if (alCancelar) alCancelar(); };
     abrir.setColour (juce::TextButton::buttonColourId, color::rojo);
     abrir.setColour (juce::TextButton::textColourOffId, color::tiza);
-    noMostrar.setColour (juce::ToggleButton::textColourId, color::tinta);
-    noMostrar.setColour (juce::ToggleButton::tickColourId, color::rojo);
-    noMostrar.setColour (juce::ToggleButton::tickDisabledColourId, color::tinta);
     addAndMakeVisible (abrir);
     addAndMakeVisible (todavia);
     addAndMakeVisible (noMostrar);
@@ -39,22 +36,23 @@ VictimaEditor::VentanaPrevia::VentanaPrevia()
 
 void VictimaEditor::VentanaPrevia::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colours::black.withAlpha (0.7f));
-    auto r = getLocalBounds().toFloat().withSizeKeepingCentre (540.0f, 270.0f);
+    g.fillAll (juce::Colours::black.withAlpha (0.72f));
+    auto r = getLocalBounds().toFloat().withSizeKeepingCentre (540.0f, 250.0f);
     dibujarExpediente (g, r, T ("EXPEDIENTE NUEVO"));
-    auto t = r.reduced (28.0f).withTrimmedTop (22.0f);
-    g.setColour (color::tinta);
-    g.setFont (titulo (22.0f));
+    auto t = r.reduced (28.0f).withTrimmedTop (18.0f);
+    g.setColour (color::tiza);
+    g.setFont (titulo (20.0f));
     g.drawText (T ("Antes de abrir el expediente"), t.removeFromTop (30.0f), juce::Justification::centredLeft);
-    g.setFont (maquina (14.0f));
-    g.drawFittedText (T ("Culpable va a estudiar esta toma palabra por palabra. Si después editás, movés o "
+    g.setColour (color::tinta);
+    g.setFont (maquina (13.0f));
+    g.drawFittedText (T ("Culpable va a estudiar esta toma ese por ese. Si después editás, movés o "
                          "reemplazás la voz, la evidencia deja de coincidir y vas a tener que reabrir el caso."),
                       t.removeFromTop (100.0f).toNearestInt(), juce::Justification::topLeft, 6);
 }
 
 void VictimaEditor::VentanaPrevia::resized()
 {
-    auto r = getLocalBounds().withSizeKeepingCentre (540, 270).reduced (28);
+    auto r = getLocalBounds().withSizeKeepingCentre (540, 250).reduced (28);
     auto abajo = r.removeFromBottom (34);
     abrir.setBounds (abajo.removeFromLeft (170));
     abajo.removeFromLeft (12);
@@ -64,57 +62,40 @@ void VictimaEditor::VentanaPrevia::resized()
 
 // ============================================================================
 VictimaEditor::VictimaEditor (VictimaProcessor& p)
-    : AudioProcessorEditor (p), proc (p), sala (p)
+    : AudioProcessorEditor (p), proc (p), linea (p)
 {
     setLookAndFeel (&laf);
 
-    plaquita.setTexto (T ("MODO INVESTIGACIÓN · SIN ARA"));
+    // --- Cabecera ---------------------------------------------------------------
+    plaquita.setTexto (T ("INVESTIGACIÓN · SIN ARA"));
     addAndMakeVisible (plaquita);
 
-    etiquetaArtista.setText ("Artista", juce::dontSendNotification);
-    etiquetaGenero.setText (T ("Código penal"), juce::dontSendNotification);
-    for (auto* l : { &etiquetaArtista, &etiquetaGenero })
-    {
-        l->setFont (maquina (11.0f, true));
-        l->setColour (juce::Label::textColourId, color::gris);
-        addAndMakeVisible (*l);
-    }
-
-    artista.setFont (maquina (14.0f));
-    artista.setTextToShowWhenEmpty (T ("perfil por artista"), color::gris);
+    artista.setFont (maquina (13.0f));
+    artista.setTextToShowWhenEmpty (T ("Artista"), color::gris);
+    artista.setIndents (10, 0);
+    artista.setJustification (juce::Justification::centredLeft);
     artista.setText (proc.artista, false);
-    artista.applyColourToAllText (color::tinta);
     artista.onTextChange = [this] { proc.artista = artista.getText(); };
     artista.setTooltip (T ("El perfil de la voz (dónde están sus eses) se guarda por artista"));
     addAndMakeVisible (artista);
 
     for (int i = 0; i < 6; ++i)
-        genero.addItem (nombreGenero (i), i + 1);
+        genero.addItem (T ("Código penal: ") + nombreGenero (i), i + 1);
     genero.setSelectedId (proc.genero + 1, juce::dontSendNotification);
-    genero.onChange = [this] { proc.cambiarGenero (genero.getSelectedId() - 1); sala.actualizar(); };
-    genero.setTooltip (T ("Cuánta sibilancia y aspereza se tolera según el género"));
+    genero.onChange = [this] { proc.cambiarGenero (genero.getSelectedId() - 1); linea.repaint(); };
+    genero.setTooltip (T ("Cuánta sibilancia se tolera según el género"));
     addAndMakeVisible (genero);
 
     sobrio.setToggleState (proc.sobrio, juce::dontSendNotification);
-    sobrio.setTooltip (T ("Apaga las animaciones para sesiones largas"));
+    sobrio.setTooltip (T ("Modo sobrio: sin animaciones, para sesiones largas"));
     sobrio.onClick = [this]
     {
         proc.sobrio = sobrio.getToggleState();
         informe.setSobrio (proc.sobrio);
-        cadena.setSobrio (proc.sobrio);
     };
     addAndMakeVisible (sobrio);
 
-    letra.setMultiLine (true, true);
-    letra.setReturnKeyStartsNewLine (true);
-    letra.setScrollbarsShown (true);
-    letra.setFont (maquina (13.0f));
-    letra.setTextToShowWhenEmpty (T ("Pegá acá la letra del tema (español o inglés).\nCon la letra, cada ese sabe de qué palabra es."), color::gris);
-    letra.setText (proc.letra, false);
-    letra.applyColourToAllText (color::tinta);
-    letra.onTextChange = [this] { proc.letra = letra.getText(); };
-    addAndMakeVisible (letra);
-
+    // --- Caso -------------------------------------------------------------------
     botonAbrir.setColour (juce::TextButton::buttonColourId, color::rojo);
     botonAbrir.setColour (juce::TextButton::textColourOffId, color::tiza);
     botonAbrir.onClick = [this] { botonCaso(); };
@@ -122,60 +103,61 @@ VictimaEditor::VictimaEditor (VictimaProcessor& p)
     botonCancelar.onClick = [this] { proc.cancelarInvestigacion(); };
     addChildComponent (botonCancelar);
 
-    informe.setAlto (13.0f);
-    cadena.setAlto (12.0f);
+    informe.setAlto (12.0f);
+    informe.setLineas (3);
+    informe.setColorTinta (color::tinta);
     informe.setSobrio (proc.sobrio);
-    cadena.setSobrio (proc.sobrio);
     addAndMakeVisible (informe);
+
+    cadena.setFont (maquina (11.0f));
+    cadena.setColour (juce::Label::textColourId, color::gris);
+    cadena.setMinimumHorizontalScale (1.0f);
     addAndMakeVisible (cadena);
 
-    // Sala de evidencias
-    auto filtro = [this] (juce::TextButton& b, SalaEvidencias::Filtro f)
+    reabrir.onClick = [this] { botonCaso(); };
+    reabrir.setColour (juce::TextButton::buttonColourId, color::cinta);
+    reabrir.setColour (juce::TextButton::textColourOffId, color::negro);
+    addChildComponent (reabrir);
+
+    // --- Línea de eses ------------------------------------------------------------
+    linea.alCambiarSeleccion = [this] { refrescarFicha(); };
+    linea.alCambiarValores = [this] { refrescarFicha(); };
+    addAndMakeVisible (linea);
+
+    ajuste.setSliderStyle (juce::Slider::LinearHorizontal);
+    ajuste.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+    ajuste.setRange (-24.0, 0.0, 0.5);
+    ajuste.setDoubleClickReturnValue (true, 0.0);
+    ajuste.setTooltip (T ("Cuánto se baja lo elegido (doble clic: no tocar)"));
+    ajuste.onDragStart = [this] { ajustePrevio = (float) ajuste.getValue(); };
+    ajuste.onValueChange = [this]
     {
-        b.setClickingTogglesState (true);
-        b.setRadioGroupId (77);
-        b.onClick = [this, f, &b] { if (b.getToggleState()) sala.setFiltro (f); };
-        addAndMakeVisible (b);
+        const auto sel = objetivo();
+        const float v = (float) ajuste.getValue();
+        if (sel.size() == 1)
+            proc.setGanancia (sel.front(), v);
+        else
+            proc.moverGanancias (sel, v - ajustePrevio);
+        ajustePrevio = v;
+        linea.repaint();
+        repaint (zonaFicha);
     };
-    filtro (filtroTodas, SalaEvidencias::Filtro::todas);
-    filtro (filtroSuaves, SalaEvidencias::Filtro::suaves);
-    filtro (filtroDuras, SalaEvidencias::Filtro::duras);
-    filtro (filtroAsp, SalaEvidencias::Filtro::asperezas);
-    filtroTodas.setToggleState (true, juce::dontSendNotification);
-    filtroSuaves.setTooltip (T ("s, z, ce, ci"));
-    filtroDuras.setTooltip (T ("t, ch, k"));
-    filtroAsp.setTooltip (T ("Vocales largas que raspan entre 2 y 5 kHz"));
+    addAndMakeVisible (ajuste);
 
-    orden.addItem (T ("Más peligrosas primero"), 1);
-    orden.addItem (T ("En orden de aparición"), 2);
-    orden.setSelectedId (1, juce::dontSendNotification);
-    orden.onChange = [this] { sala.setOrden (orden.getSelectedId() == 1 ? SalaEvidencias::Orden::peligro : SalaEvidencias::Orden::tiempo); };
-    addAndMakeVisible (orden);
-
-    bajar.onClick = [this] { proc.moverGanancias (sala.seleccionadas(), -1.0f); };
-    subir.onClick = [this] { proc.moverGanancias (sala.seleccionadas(), 1.0f); };
-    todas.onClick = [this] { sala.seleccionarTodas(); };
-    bajar.setTooltip (T ("Bajar 1 dB todas las seleccionadas (clic, Shift+clic o Cmd/Ctrl+clic en las bolsas)"));
-    for (auto* b : { &bajar, &subir, &todas })
+    sola.setTooltip (T ("Escuchar sólo esta ese (con el transporte parado)"));
+    contexto.setTooltip (T ("Escucharla con la frase alrededor (con el transporte parado)"));
+    todas.setTooltip (T ("Elegir todas las eses"));
+    sola.onClick = [this] { if (auto s = objetivo(); s.size() == 1) proc.escuchar (s.front(), false); };
+    contexto.onClick = [this] { if (auto s = objetivo(); s.size() == 1) proc.escuchar (s.front(), true); };
+    todas.onClick = [this] { linea.seleccionarTodas(); };
+    for (auto* b : { &sola, &contexto, &todas })
         addAndMakeVisible (*b);
-    etiquetaSeleccion.setFont (maquina (12.0f));
-    etiquetaSeleccion.setColour (juce::Label::textColourId, color::gris);
-    addAndMakeVisible (etiquetaSeleccion);
-    sala.alCambiarSeleccion = [this]
-    {
-        const auto n = sala.seleccionadas().size();
-        etiquetaSeleccion.setText (n == 0 ? juce::String() : juce::String ((int) n) + T (" seleccionadas"), juce::dontSendNotification);
-        bajar.setEnabled (n > 0);
-        subir.setEnabled (n > 0);
-    };
-    sala.alCambiarSeleccion();
-    addAndMakeVisible (sala);
 
-    // Sentencia
-    sugerida.setTooltip (T ("Pone cada fader según el código penal del género, sin pasar la constitución (que la palabra se siga entendiendo)"));
-    ejecutar.setTooltip (T ("Aplica la sentencia: sólo actúa en las palabras marcadas, con la cantidad de cada fader"));
-    apelarAntes.setTooltip (T ("Escuchar cómo estaba, con el mismo volumen"));
-    deshacer.setTooltip (T ("Vuelve los faders a como estaban y deja de aplicar la sentencia"));
+    // --- Sentencia ----------------------------------------------------------------
+    sugerida.setTooltip (T ("Sentencia sugerida: pone cada ese según el código penal del género, sin que la palabra se deje de entender"));
+    ejecutar.setTooltip (T ("Aplica la sentencia: sólo actúa sobre las eses, con lo que marca cada una"));
+    apelarAntes.setTooltip (T ("Apelar: escuchar cómo estaba, con el mismo volumen"));
+    deshacer.setTooltip (T ("Vuelve las eses a como estaban y deja de aplicar la sentencia"));
     sugerida.onClick = [this] { proc.sentenciaSugerida(); };
     ejecutar.onClick = [this] { proc.ejecutarSentencia(); };
     ejecutar.setColour (juce::TextButton::buttonColourId, color::rojo);
@@ -190,14 +172,10 @@ VictimaEditor::VictimaEditor (VictimaProcessor& p)
     for (auto* b : { &sugerida, &ejecutar, &apelarAntes, &apelarDespues, &deshacer })
         addAndMakeVisible (*b);
 
-    reabrir.onClick = [this] { botonCaso(); };
-    reabrir.setColour (juce::TextButton::buttonColourId, color::cinta);
-    addChildComponent (reabrir);
-
     proc.addChangeListener (this);
     setResizable (true, true);
-    setResizeLimits (980, 620, 2000, 1200);
-    setSize (1160, 700);
+    setResizeLimits (780, 440, 2400, 1100);
+    setSize (960, 580);
     sincronizar();
     startTimerHz (30);
 }
@@ -221,11 +199,7 @@ void VictimaEditor::sincronizar()
     if (proc.versionCaso() != versionVista || est != estadoVisto)
     {
         versionVista = proc.versionCaso();
-        sala.actualizar();
-    }
-    else
-    {
-        sala.refrescarValores();
+        linea.actualizar();
     }
     estadoVisto = est;
 
@@ -241,13 +215,24 @@ void VictimaEditor::sincronizar()
 
     juce::String t = proc.informe();
     if (est == E::investigando)
-        t << T ("\n\nEscuché ") << formatoTiempo (proc.segundosEscuchados()) << T (" de la toma")
+        t << T ("\nEscuché ") << formatoTiempo (proc.segundosEscuchados()) << T (" de la toma")
           << (proc.estaSonando() ? T (" · grabando evidencia") : T (" · en pausa"));
     informe.escribir (t);
-    cadena.escribir (proc.informeCadena());
+
+    const auto textoCadena = proc.informeCadena().trim();
+    // Una línea: la conclusión (la última línea con texto); el detalle queda en el tooltip.
+    juce::StringArray lineas;
+    lineas.addLines (textoCadena);
+    lineas.trim();
+    lineas.removeEmptyStrings();
+    juce::String conclusion = lineas.isEmpty() ? juce::String() : lineas[lineas.size() - 1];
+    if (conclusion.startsWithIgnoreCase (T ("CADENA DE CUSTODIA")))
+        conclusion = conclusion.fromFirstOccurrenceOf (":", false, false).trim();
+    cadena.setText (conclusion.isEmpty() ? juce::String() : T ("Cadena de custodia · ") + conclusion, juce::dontSendNotification);
+    cadena.setTooltip (textoCadena);
 
     const bool hayCaso = est == E::casoAbierto && ! proc.evidencias().empty();
-    for (auto* b : { &sugerida, &ejecutar, &apelarAntes, &apelarDespues, &deshacer })
+    for (auto* b : { &sugerida, &ejecutar, &apelarAntes, &apelarDespues, &deshacer, &todas })
         b->setEnabled (hayCaso);
     apelarAntes.setEnabled (hayCaso && proc.sentenciaEjecutada());
     apelarDespues.setEnabled (hayCaso && proc.sentenciaEjecutada());
@@ -262,7 +247,39 @@ void VictimaEditor::sincronizar()
         reabrir.setVisible (proc.evidenciaAlterada());
         resized();
     }
+    refrescarFicha();
+    linea.repaint();
     repaint();
+}
+
+std::vector<int> VictimaEditor::objetivo() const
+{
+    auto sel = linea.seleccionadas();
+    if (sel.empty() && linea.eseActual() >= 0 && ! proc.estaSonando())
+        sel.push_back (linea.eseActual());
+    return sel;
+}
+
+void VictimaEditor::refrescarFicha()
+{
+    const auto sel = objetivo();
+    const auto& caso = proc.evidencias();
+    const bool hay = ! sel.empty() && proc.estado() == VictimaProcessor::Estado::casoAbierto;
+    ajuste.setEnabled (hay);
+    if (hay && ! ajuste.isMouseButtonDown())
+    {
+        const float v = caso[(size_t) sel.front()].gananciaDb;
+        ajuste.setValue (v, juce::dontSendNotification);
+        ajustePrevio = v;
+    }
+    else if (! hay)
+    {
+        ajuste.setValue (0.0, juce::dontSendNotification);
+    }
+    const bool una = hay && sel.size() == 1 && ! proc.estaSonando();
+    sola.setEnabled (una);
+    contexto.setEnabled (una);
+    repaint (zonaFicha);
 }
 
 void VictimaEditor::botonCaso()
@@ -287,17 +304,21 @@ void VictimaEditor::botonCaso()
 
 void VictimaEditor::abrirDeVerdad()
 {
-    proc.letra = letra.getText();
+    // Sin letra: las eses se detectan sólo desde el audio, todas juntas en la línea.
+    proc.letra.clear();
     proc.artista = artista.getText();
     proc.abrirCaso();
 }
 
 void VictimaEditor::timerCallback()
 {
+    linea.tick();
+    if (proc.estaSonando() && linea.seleccionadas().empty())
+        refrescarFicha();
     if (proc.estado() == VictimaProcessor::Estado::investigando && ! proc.sobrio)
     {
-        barrido = std::fmod (barrido + 0.012f, 1.0f);
-        repaint (sala.getBounds());
+        barrido = std::fmod (barrido + 0.008f, 1.0f);
+        repaint (zonaLinea.expanded (12));
     }
 }
 
@@ -305,134 +326,218 @@ void VictimaEditor::paint (juce::Graphics& g)
 {
     g.fillAll (color::fondo);
 
+    // Una luz tenue desde arriba, como una lámpara sobre la mesa.
+    g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.035f), (float) getWidth() * 0.5f, (float) kCabecera,
+                                             juce::Colours::transparentWhite, (float) getWidth() * 0.5f, (float) getHeight() * 0.8f, true));
+    g.fillRect (getLocalBounds().withTrimmedTop (kCabecera));
+
     // Cabecera
     auto cab = getLocalBounds().removeFromTop (kCabecera).toFloat();
     g.setColour (color::pared);
     g.fillRect (cab);
+    g.setColour (juce::Colours::black.withAlpha (0.6f));
+    g.drawHorizontalLine (kCabecera - 1, 0.0f, (float) getWidth());
+    auto marca = cab.reduced ((float) kMargen + 2.0f, 0.0f);
     g.setColour (color::rojo);
-    g.setFont (titulo (30.0f));
-    g.drawText ("CULPABLE", cab.reduced (18.0f, 0.0f).removeFromLeft (180.0f), juce::Justification::centredLeft);
-    g.setColour (color::tiza);
-    g.setFont (maquina (15.0f, true));
-    g.drawText (T ("VÍCTIMA · voz principal"), cab.reduced (18.0f, 0.0f).withTrimmedLeft (178.0f).removeFromLeft (230.0f),
-                juce::Justification::centredLeft);
+    g.setFont (titulo (22.0f).withExtraKerningFactor (0.08f));
+    g.drawText ("CULPABLE", marca.removeFromLeft (140.0f), juce::Justification::centredLeft);
+    g.setColour (color::manilaOscuro);
+    g.fillRect (marca.removeFromLeft (1.0f).reduced (0.0f, 18.0f));
+    marca.removeFromLeft (12.0f);
+    g.setColour (color::tinta);
+    g.setFont (rotulo (12.0f));
+    g.drawText (T ("VÍCTIMA"), marca.removeFromLeft (80.0f), juce::Justification::centredLeft);
 
-    // Columna izquierda: expediente
-    auto izq = getLocalBounds().withTrimmedTop (kCabecera + 12).withTrimmedBottom (kPie).removeFromLeft (kAnchoIzq).reduced (12, 0).toFloat();
-    dibujarExpediente (g, izq, T ("EXPEDIENTE · LETRA"));
+    // Caso
+    dibujarChasis (g, zonaCaso.toFloat());
+    if (proc.estado() == VictimaProcessor::Estado::casoAbierto && proc.sentenciaEjecutada())
+        dibujarSello (g, juce::Rectangle<float> (150.0f, 40.0f).withCentre ({ (float) zonaCaso.getRight() - 100.0f, (float) zonaCaso.getCentreY() }),
+                      proc.escuchandoAntes() ? T ("APELACIÓN") : T ("SENTENCIADA"), color::rojo, -0.12f, 0.8f);
 
-    // Título de la sala
-    auto der = getLocalBounds().withTrimmedTop (kCabecera + 12).withTrimmedLeft (kAnchoIzq).withTrimmedBottom (kPie).reduced (12, 0);
-    g.setColour (color::tiza);
-    g.setFont (maquina (14.0f, true));
-    g.drawText (T ("SALA DE EVIDENCIAS") + (proc.evidencias().empty() ? juce::String()
-                                                                       : T (" · ") + juce::String ((int) proc.evidencias().size()) + T (" bolsas")),
-                der.removeFromTop (28), juce::Justification::centredLeft);
-
+    // Alerta de evidencia alterada
     if (proc.evidenciaAlterada())
     {
-        auto banda = juce::Rectangle<float> ((float) sala.getX(), (float) sala.getY() - 46.0f, (float) sala.getWidth(), 38.0f);
+        auto banda = zonaAlerta.toFloat();
+        dibujarSombra (g, banda, 8.0f, 0.6f);
         g.setColour (color::cinta);
-        g.fillRect (banda);
-        g.setColour (color::tinta);
-        g.setFont (maquina (14.0f, true));
-        g.drawText (T ("EVIDENCIA ALTERADA. La voz cambió desde el análisis."), banda.reduced (14.0f, 0.0f), juce::Justification::centredLeft);
+        g.fillRoundedRectangle (banda, 8.0f);
+        g.setColour (color::negro);
+        g.setFont (maquina (12.0f, true));
+        g.drawText (T ("EVIDENCIA ALTERADA · la voz cambió desde el análisis"), banda.reduced (14.0f, 0.0f), juce::Justification::centredLeft);
+    }
+
+    // Línea: la pantalla de vidrio
+    dibujarPantalla (g, zonaLinea.toFloat(), proc.estado() == VictimaProcessor::Estado::investigando ? color::cinta : juce::Colours::transparentBlack);
+
+    // Ficha de lo elegido
+    dibujarChasis (g, zonaFicha.toFloat());
+    {
+        const auto& caso = proc.evidencias();
+        const auto elegidas = linea.seleccionadas();
+        const auto sel = objetivo();
+        const double sr = proc.getSampleRate() > 0 ? proc.getSampleRate() : 48000.0;
+        auto t = zonaTextoFicha.toFloat();
+        juce::String arriba, abajo;
+        juce::Colour punto = color::gris;
+        if (proc.estado() != VictimaProcessor::Estado::casoAbierto || caso.empty())
+        {
+            arriba = T ("Nada elegido");
+            abajo = T ("Cuando haya caso, elegí eses en la línea para bajarlas.");
+        }
+        else if (sel.size() == 1)
+        {
+            const auto& e = caso[(size_t) sel.front()];
+            punto = LineaDeEses::colorDe (e.tipo);
+            arriba << (e.tipo == TipoEvidencia::aspereza ? T ("ASPEREZA #") : T ("ESE #")) << juce::String (e.numero).paddedLeft ('0', 3)
+                   << T ("  ·  ") << formatoTiempoMs ((double) e.inicio / sr);
+            if (elegidas.empty())
+                arriba << (proc.estaSonando() ? T ("  ·  sonando") : T ("  ·  donde está el cabezal"));
+            abajo << nombreTipo (e.tipo) << (e.letraConsonante.isNotEmpty() ? " (" + e.letraConsonante + ")" : juce::String())
+                  << T ("  ·  ") << textoHz (e.frecuenciaHz)
+                  << (e.peligroDb > 0 ? T ("  ·  se pasa ") + textoDb (e.peligroDb) : T ("  ·  dentro de lo tolerado"))
+                  << (std::abs (e.sugeridaDb) > 0.05f ? T ("  ·  sugerida ") + textoDb (e.sugeridaDb) : juce::String());
+        }
+        else if (! sel.empty())
+        {
+            punto = color::tiza;
+            arriba << (int) sel.size() << T (" eses elegidas");
+            abajo = T ("Arrastrá cualquiera en la línea, o mové el control, y bajan todas juntas.");
+        }
+        else
+        {
+            arriba = T ("Nada elegido");
+            abajo = T ("Clic en una ese, o arrastrá para elegir varias");
+        }
+        g.setColour (punto);
+        g.fillEllipse (juce::Rectangle<float> (8.0f, 8.0f).withCentre ({ t.getX() + 4.0f, t.getY() + 13.0f }));
+        t.removeFromLeft (16.0f);
+        g.setColour (color::tiza);
+        g.setFont (maquina (13.0f, true));
+        g.drawText (arriba, t.removeFromTop (26.0f), juce::Justification::centredLeft, true);
+        g.setColour (color::gris);
+        g.setFont (maquina (11.0f));
+        g.drawText (abajo, t, juce::Justification::centredLeft, true);
+
+        // Valor del control
+        if (ajuste.isEnabled())
+        {
+            g.setColour (ajuste.getValue() < -0.05 ? color::rojo : color::gris);
+            g.setFont (maquina (13.0f, true));
+            g.drawText (textoDb ((float) ajuste.getValue()), ajuste.getBounds().translated (ajuste.getWidth() + 6, 0).withWidth (70),
+                        juce::Justification::centredLeft);
+        }
     }
 
     // Pie
     auto pie = getLocalBounds().removeFromBottom (kPie).toFloat();
     g.setColour (color::pared);
     g.fillRect (pie);
+    g.setColour (juce::Colours::black.withAlpha (0.6f));
+    g.drawHorizontalLine ((int) pie.getY(), 0.0f, (float) getWidth());
     g.setColour (color::gris);
-    g.setFont (maquina (11.0f, true));
-    g.drawText (T ("APELAR"), pie.withTrimmedLeft ((float) apelarAntes.getX() - 60.0f).removeFromLeft (56.0f), juce::Justification::centredRight);
+    g.setFont (rotulo (10.0f));
+    g.drawText (T ("APELAR"), pie.withTrimmedLeft ((float) apelarAntes.getX() - 64.0f).removeFromLeft (56.0f), juce::Justification::centredRight);
 }
 
 void VictimaEditor::paintOverChildren (juce::Graphics& g)
 {
     using E = VictimaProcessor::Estado;
-    const auto s = sala.getBounds().toFloat();
+    const auto s = zonaLinea.toFloat();
 
     if (proc.estado() == E::investigando || proc.estado() == E::analizando)
     {
-        dibujarCinta (g, s.expanded (6.0f), T ("ESCENA DEL CRIMEN · NO PASAR"), 18.0f);
+        dibujarCinta (g, s.expanded (4.0f), T ("ESCENA DEL CRIMEN · NO PASAR"), 14.0f);
         if (! proc.sobrio && proc.estado() == E::investigando)
         {
             const float x = s.getX() + s.getWidth() * barrido;
-            g.setGradientFill (juce::ColourGradient (color::cinta.withAlpha (0.0f), x - 60.0f, 0.0f,
-                                                     color::cinta.withAlpha (0.35f), x, 0.0f, false));
-            g.fillRect (juce::Rectangle<float> (x - 60.0f, s.getY() + 20.0f, 60.0f, s.getHeight() - 40.0f));
+            g.setGradientFill (juce::ColourGradient (color::cinta.withAlpha (0.0f), x - 80.0f, 0.0f,
+                                                     color::cinta.withAlpha (0.18f), x, 0.0f, false));
+            g.fillRect (juce::Rectangle<float> (x - 80.0f, s.getY() + 18.0f, 80.0f, s.getHeight() - 36.0f));
         }
     }
-
-    if (proc.estado() == E::casoAbierto && proc.sentenciaEjecutada())
-        dibujarSello (g, juce::Rectangle<float> (200.0f, 56.0f).withCentre ({ (float) kAnchoIzq * 0.5f, (float) informe.getBottom() - 34.0f }),
-                      proc.escuchandoAntes() ? T ("APELACIÓN") : T ("SENTENCIADA"), color::rojo, -0.15f, 0.75f);
-
 }
 
 void VictimaEditor::resized()
 {
     auto r = getLocalBounds();
-    auto cab = r.removeFromTop (kCabecera).reduced (14, 14);
-    sobrio.setBounds (cab.removeFromRight (120));
-    cab.removeFromRight (10);
-    genero.setBounds (cab.removeFromRight (160).withTrimmedTop (14));
-    etiquetaGenero.setBounds (genero.getBounds().withY (cab.getY() - 4).withHeight (16));
-    cab.removeFromRight (10);
-    artista.setBounds (cab.removeFromRight (170).withTrimmedTop (14));
-    etiquetaArtista.setBounds (artista.getBounds().withY (cab.getY() - 4).withHeight (16));
-    cab.removeFromRight (14);
-    plaquita.setBounds (cab.removeFromRight (230).withSizeKeepingCentre (230, 24));
 
-    auto pie = r.removeFromBottom (kPie).reduced (14, 14);
-    sugerida.setBounds (pie.removeFromLeft (190));
-    pie.removeFromLeft (10);
-    ejecutar.setBounds (pie.removeFromLeft (210));
-    deshacer.setBounds (pie.removeFromRight (120));
-    pie.removeFromRight (14);
-    apelarDespues.setBounds (pie.removeFromRight (110));
-    apelarAntes.setBounds (pie.removeFromRight (150));
+    // Cabecera
+    auto cab = r.removeFromTop (kCabecera).reduced (kMargen, 0).withSizeKeepingCentre (getWidth() - 2 * kMargen, 30);
+    sobrio.setBounds (cab.removeFromRight (90));
+    cab.removeFromRight (12);
+    genero.setBounds (cab.removeFromRight (190));
+    cab.removeFromRight (8);
+    artista.setBounds (cab.removeFromRight (150));
+    cab.removeFromRight (12);
+    cab.removeFromLeft (240); // marca
+    plaquita.setVisible (cab.getWidth() >= 200);
+    plaquita.setBounds (cab.removeFromRight (210).withSizeKeepingCentre (210, 24));
 
-    r.removeFromTop (12);
-    auto izq = r.removeFromLeft (kAnchoIzq).reduced (12, 0).withTrimmedTop (20).reduced (12, 12);
-    auto botones = izq.removeFromTop (34);
-    botonCancelar.setBounds (botones.removeFromRight (90));
-    botones.removeFromRight (6);
-    botonAbrir.setBounds (botones);
-    izq.removeFromTop (10);
-    letra.setBounds (izq.removeFromTop (juce::jmax (120, izq.getHeight() / 3)));
-    izq.removeFromTop (10);
-    informe.setBounds (izq.removeFromTop (izq.getHeight() / 2));
-    izq.removeFromTop (6);
-    cadena.setBounds (izq);
+    // Pie
+    auto pie = r.removeFromBottom (kPie).reduced (kMargen, 13);
+    sugerida.setBounds (pie.removeFromLeft (120));
+    pie.removeFromLeft (8);
+    ejecutar.setBounds (pie.removeFromLeft (200));
+    deshacer.setBounds (pie.removeFromRight (110));
+    pie.removeFromRight (16);
+    apelarDespues.setBounds (pie.removeFromRight (100));
+    pie.removeFromRight (4);
+    apelarAntes.setBounds (pie.removeFromRight (130));
 
-    auto der = r.reduced (12, 0).withTrimmedBottom (12);
-    auto filaTitulo = der.removeFromTop (28);
-    todas.setBounds (filaTitulo.removeFromRight (160));
-    filaTitulo.removeFromRight (6);
-    subir.setBounds (filaTitulo.removeFromRight (64));
-    filaTitulo.removeFromRight (4);
-    bajar.setBounds (filaTitulo.removeFromRight (64));
-    filaTitulo.removeFromRight (6);
-    etiquetaSeleccion.setBounds (filaTitulo.removeFromRight (130));
-    der.removeFromTop (6);
-    auto barra = der.removeFromTop (30);
-    for (auto* b : { &filtroTodas, &filtroSuaves, &filtroDuras, &filtroAsp })
+    r.reduce (kMargen, 0);
+    r.removeFromTop (14);
+    r.removeFromBottom (14);
+
+    // Caso
+    zonaCaso = r.removeFromTop (86);
     {
-        b->setBounds (barra.removeFromLeft (b == &filtroAsp ? 104 : 84));
-        barra.removeFromLeft (4);
+        auto c = zonaCaso.reduced (14, 12);
+        auto izq = c.removeFromLeft (190);
+        auto fila = izq.removeFromTop (32);
+        if (botonCancelar.isVisible())
+        {
+            botonCancelar.setBounds (fila.removeFromRight (80));
+            fila.removeFromRight (6);
+        }
+        botonAbrir.setBounds (fila);
+        c.removeFromLeft (16);
+        if (proc.estado() == VictimaProcessor::Estado::casoAbierto && proc.sentenciaEjecutada())
+            c.removeFromRight (190);
+        cadena.setBounds (c.removeFromBottom (16));
+        informe.setBounds (c);
     }
-    barra.removeFromLeft (10);
-    orden.setBounds (barra.removeFromLeft (220));
-    der.removeFromTop (12);
+    r.removeFromTop (12);
+
     if (proc.evidenciaAlterada())
     {
-        auto banda = der.removeFromTop (38);
-        reabrir.setBounds (banda.removeFromRight (150).reduced (5));
-        der.removeFromTop (8);
+        zonaAlerta = r.removeFromTop (36);
+        reabrir.setBounds (zonaAlerta.withTrimmedLeft (zonaAlerta.getWidth() - 140).reduced (4));
+        r.removeFromTop (12);
     }
-    sala.setBounds (der);
+    else
+    {
+        zonaAlerta = {};
+    }
+
+    // Ficha
+    zonaFicha = r.removeFromBottom (64);
+    {
+        auto f = zonaFicha.reduced (16, 14);
+        todas.setBounds (f.removeFromRight (80).withSizeKeepingCentre (80, 30));
+        f.removeFromRight (16);
+        contexto.setBounds (f.removeFromRight (96).withSizeKeepingCentre (96, 30));
+        f.removeFromRight (6);
+        sola.setBounds (f.removeFromRight (70).withSizeKeepingCentre (70, 30));
+        f.removeFromRight (16);
+        f.removeFromRight (64); // valor en dB
+        ajuste.setBounds (f.removeFromRight (std::min (220, f.getWidth() / 2)).withSizeKeepingCentre (std::min (220, f.getWidth() / 2), 22));
+        f.removeFromRight (16);
+        zonaTextoFicha = f;
+    }
+    r.removeFromBottom (12);
+
+    zonaLinea = r;
+    linea.setBounds (zonaLinea);
 
     if (ventanaPrevia != nullptr)
         ventanaPrevia->setBounds (getLocalBounds());

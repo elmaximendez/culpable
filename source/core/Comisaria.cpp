@@ -159,7 +159,7 @@ void Comisaria::latido (int i)
         mem->lugares[i].latidoMs.store (ahoraMs(), std::memory_order_relaxed);
 }
 
-void Comisaria::escribirMeta (int i, int rol, int posicion, int paso, const juce::String& nombre, double sr)
+void Comisaria::escribirMeta (int i, int rol, int posicion, int paso, const juce::String& nombre, double sr, int tipo)
 {
     if (mem == nullptr || i < 0 || i >= kSlots)
         return;
@@ -169,6 +169,7 @@ void Comisaria::escribirMeta (int i, int rol, int posicion, int paso, const juce
         lugar.rol = rol;
         lugar.posicion = posicion;
         lugar.paso = paso;
+        lugar.tipo = tipo;
         lugar.sampleRate = sr;
         std::memset (lugar.nombre, 0, sizeof (lugar.nombre));
         nombre.copyToUTF8 (lugar.nombre, sizeof (lugar.nombre) - 1);
@@ -191,6 +192,7 @@ Meta Comisaria::leerMeta (int i) const
         m.rol = lugar.rol;
         m.posicion = lugar.posicion;
         m.paso = lugar.paso;
+        m.tipo = lugar.tipo;
         m.sampleRate = lugar.sampleRate;
         std::memcpy (nombre, lugar.nombre, sizeof (nombre));
     });

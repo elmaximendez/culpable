@@ -67,6 +67,11 @@ public:
     void cancelarInvestigacion();
     double segundosEscuchados() const { return segundosGrabados.load(); }
     bool estaSonando() const { return reproduciendoAhora.load(); }
+    /** Dónde está el cabezal del DAW (muestras de línea de tiempo), sonando o parado. */
+    int64_t cabezal() const { return posicionCabezal.load (std::memory_order_relaxed); }
+    bool hayCabezal() const { return cabezalValido.load (std::memory_order_relaxed); }
+    /** Nivel de la toma entera, para dibujar la línea de tiempo. */
+    const std::vector<TramoHuella>& huellaToma() const { return huella; }
 
     std::vector<Evidencia>& evidencias() { return caso; }
     const PerfilVoz& perfil() const { return perfilVoz; }
@@ -146,6 +151,8 @@ private:
 
     // Estado general
     std::atomic<bool> reproduciendoAhora { false };
+    std::atomic<int64_t> posicionCabezal { 0 };
+    std::atomic<bool> cabezalValido { false };
     std::atomic<bool> antes { false };
     std::atomic<bool> alterada { false };
     std::atomic<double> segundosGrabados { 0.0 };

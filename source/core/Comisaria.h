@@ -37,8 +37,67 @@ enum Posicion : int32_t
 {
     posPista = 0,     // último en la cadena de una pista
     posCadenaVoz = 1, // dentro de la cadena de la voz principal (paso 1, 2, ...)
-    posRetorno = 2    // en un retorno de reverb o delay
+    posRetorno = 2,   // en un retorno de reverb o delay
+    posBus = 3        // en un bus o grupo que junta varias pistas (p. ej. el bus de batería)
 };
+
+/** Qué tiene adentro el canal donde está el Testigo. Sirve para nombrarlo y para no
+    contar dos veces una pista que ya entra al master por un bus del mismo tipo. */
+enum TipoCanal : int32_t
+{
+    tipoOtro = 0,
+    tipoBateria,
+    tipoBajo,
+    tipoGuitarras,
+    tipoTeclados,
+    tipoCoros,
+    tipoVoces,
+    tipoEfectos,
+    cantidadTipos
+};
+
+inline juce::String nombreTipoCanal (int t)
+{
+    switch (t)
+    {
+        case tipoBateria:   return T ("Batería");
+        case tipoBajo:      return T ("Bajo");
+        case tipoGuitarras: return T ("Guitarras");
+        case tipoTeclados:  return T ("Teclados y synths");
+        case tipoCoros:     return T ("Coros");
+        case tipoVoces:     return T ("Voces");
+        case tipoEfectos:   return T ("Efectos");
+        default:            return T ("Otro");
+    }
+}
+
+/** Adivina el tipo por el nombre de la pista (en español o inglés). */
+inline int adivinarTipoCanal (const juce::String& nombre)
+{
+    const auto n = nombre.toLowerCase();
+    auto tiene = [&] (std::initializer_list<const char*> palabras)
+    {
+        for (auto* p : palabras)
+            if (n.contains (p))
+                return true;
+        return false;
+    };
+    if (tiene ({ "drum", "bater", "bombo", "kick", "snare", "redo", "caja", "hat", "hh", "tom", "overhead", "plato", "cymbal", "ride", "crash", "perc", "clap" }))
+        return tipoBateria;
+    if (tiene ({ "bass", "bajo", "808", "sub" }))
+        return tipoBajo;
+    if (tiene ({ "gtr", "guit" }))
+        return tipoGuitarras;
+    if (tiene ({ "key", "teclad", "piano", "synth", "sinte", "pad", "organ", "rhodes" }))
+        return tipoTeclados;
+    if (tiene ({ "coro", "bv", "backing", "choir", "harm", "dobl", "doble" }))
+        return tipoCoros;
+    if (tiene ({ "vox", "voz", "vocal", "voice" }))
+        return tipoVoces;
+    if (tiene ({ "rev", "delay", "dly", "fx", "efect" }))
+        return tipoEfectos;
+    return tipoOtro;
+}
 
 enum Condicion : int32_t
 {
@@ -75,7 +134,7 @@ struct Lugar
     std::atomic<int64_t> latidoMs;
 
     std::atomic<uint32_t> metaSeq;
-    int32_t rol, posicion, paso, reservado1;
+    int32_t rol, posicion, paso, tipo;
     char nombre[64];
     double sampleRate;
 
@@ -104,7 +163,7 @@ struct Memoria
 struct Meta
 {
     bool vivo = false;
-    int rol = rolLibre, posicion = posPista, paso = 0;
+    int rol = rolLibre, posicion = posPista, paso = 0, tipo = tipoOtro;
     juce::String nombre;
     double sampleRate = 0;
 };
@@ -133,7 +192,7 @@ public:
     void liberar (int lugar);
     void latido (int lugar);
 
-    void escribirMeta (int lugar, int rol, int posicion, int paso, const juce::String& nombre, double sr);
+    void escribirMeta (int lugar, int rol, int posicion, int paso, const juce::String& nombre, double sr, int tipo = tipoOtro);
     Meta leerMeta (int lugar) const;
 
     /** reim: salida intercalada de juce::dsp::FFT::performRealOnlyForwardTransform. */

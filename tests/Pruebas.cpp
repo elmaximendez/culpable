@@ -1,6 +1,8 @@
 // Pruebas de la lógica de Culpable (sin DAW): letra, forense, proyección y comisaría.
 #include "core/Cuadrador.h"
 #include "detective/Investigacion.h"
+
+#include <functional>
 #include "victima/Forense.h"
 
 #include <iostream>
@@ -123,20 +125,29 @@ static void pruebaComisariaYProyeccion()
     const int bloque = 512;
     std::vector<float> a ((size_t) bloque), b ((size_t) bloque), cc_ ((size_t) bloque), m ((size_t) bloque);
     int64_t pos = 1000 * bloque;
-    for (int n = 0; n < 400; ++n, pos += bloque)
+    Cuadrador ce;
+    int lugarE = -1; // "Synth lead": misma señal que el Pad, dentro del bus de teclados
+    auto sonar = [&] (int bloques, std::function<void (int)> cada)
     {
-        for (int i = 0; i < bloque; ++i)
+        for (int n = 0; n < bloques; ++n, pos += bloque)
         {
-            a[(size_t) i] = fA.processSingleSampleRaw (r.nextFloat() - 0.5f);
-            b[(size_t) i] = fB.processSingleSampleRaw (r.nextFloat() - 0.5f) * 0.6f;
-            cc_[(size_t) i] = fC.processSingleSampleRaw (r.nextFloat() - 0.5f) * 1.5f;
-            m[(size_t) i] = gA * a[(size_t) i] + gB * b[(size_t) i] + gC * cc_[(size_t) i];
+            for (int i = 0; i < bloque; ++i)
+            {
+                a[(size_t) i] = fA.processSingleSampleRaw (r.nextFloat() - 0.5f);
+                b[(size_t) i] = fB.processSingleSampleRaw (r.nextFloat() - 0.5f) * 0.6f;
+                cc_[(size_t) i] = fC.processSingleSampleRaw (r.nextFloat() - 0.5f) * 1.5f;
+                m[(size_t) i] = gA * a[(size_t) i] + gB * b[(size_t) i] + gC * cc_[(size_t) i];
+            }
+            ca.procesar (a.data(), bloque, pos, true, [&] (int64_t p, const float* x) { c->escribirCuadro (lugarA, p, x); });
+            cb.procesar (b.data(), bloque, pos, true, [&] (int64_t p, const float* x) { c->escribirCuadro (lugarB, p, x); });
+            cc.procesar (cc_.data(), bloque, pos, true, [&] (int64_t p, const float* x) { c->escribirCuadro (lugarC, p, x); });
+            if (lugarE >= 0)
+                ce.procesar (b.data(), bloque, pos, true, [&] (int64_t p, const float* x) { c->escribirCuadro (lugarE, p, x); });
+            cd.procesar (m.data(), bloque, pos, true, [&] (int64_t p, const float* x) { c->escribirCuadro (lugarDet, p, x); });
+            if (cada) cada (n);
         }
-        ca.procesar (a.data(), bloque, pos, true, [&] (int64_t p, const float* x) { c->escribirCuadro (lugarA, p, x); });
-        cb.procesar (b.data(), bloque, pos, true, [&] (int64_t p, const float* x) { c->escribirCuadro (lugarB, p, x); });
-        cc.procesar (cc_.data(), bloque, pos, true, [&] (int64_t p, const float* x) { c->escribirCuadro (lugarC, p, x); });
-        cd.procesar (m.data(), bloque, pos, true, [&] (int64_t p, const float* x) { c->escribirCuadro (lugarDet, p, x); });
-    }
+    };
+    sonar (400, nullptr);
 
     auto v = Investigacion::investigar (*c, lugarDet, Sintoma::barro, codigosPenales()[0]);
     CHEQUEAR (v.ok, "el detective arma el veredicto " + v.error);
@@ -160,6 +171,47 @@ static void pruebaComisariaYProyeccion()
 
     auto r2 = Investigacion::investigar (*c, lugarDet, Sintoma::automatico, codigosPenales()[0]);
     CHEQUEAR (r2.ok, "síntoma automático: " + r2.info.nombre);
+
+    std::cout << "Escucha larga\n";
+    {
+        Interrogatorio inter;
+        inter.empezar (*c, lugarDet);
+        sonar (1500, [&] (int n) { if (n % 40 == 0) { for (int l : { lugarDet, lugarA, lugarB, lugarC }) c->latido (l); inter.recoger (*c); } });
+        inter.recoger (*c);
+        const auto& x = inter.expediente();
+        auto vl = Investigacion::juzgar (x, Sintoma::barro, codigosPenales()[0]);
+        CHEQUEAR (x.segundos() > 15.0 && x.cuadrosPerdidos == 0,
+                  "escucha " + juce::String (x.segundos(), 1) + " s sin perder cuadros");
+        CHEQUEAR (vl.ok && ! vl.sospechosos.empty() && vl.sospechosos.front().meta.nombre == "Guitarra 2",
+                  "con la escucha larga también culpa a la Guitarra 2 " + vl.error);
+        float sumaL = 0;
+        for (auto& s : vl.sospechosos) sumaL += s.porcentaje;
+        CHEQUEAR (std::abs (sumaL - 100.0f) < 2.0f, "escucha larga: los porcentajes suman 100 (" + juce::String (sumaL) + ")");
+    }
+
+    std::cout << "Bus de grupo\n";
+    {
+        lugarE = c->reclamar (-1);
+        c->escribirMeta (lugarB, bus::rolTestigo, bus::posBus, 0, "Bus teclados", sr, bus::tipoTeclados);
+        c->escribirMeta (lugarE, bus::rolTestigo, bus::posPista, 0, "Synth lead", sr, bus::tipoTeclados);
+        Interrogatorio inter;
+        inter.empezar (*c, lugarDet);
+        sonar (600, [&] (int n) { if (n % 40 == 0) { for (int l : { lugarDet, lugarA, lugarB, lugarC, lugarE }) c->latido (l); inter.recoger (*c); } });
+        inter.recoger (*c);
+        auto vb = Investigacion::juzgar (inter.expediente(), Sintoma::barro, codigosPenales()[0]);
+        bool synthAparte = false;
+        float sumaB = 0;
+        for (auto& s : vb.sospechosos)
+        {
+            sumaB += s.porcentaje;
+            synthAparte = synthAparte || s.meta.nombre == "Synth lead";
+        }
+        CHEQUEAR (vb.ok && ! synthAparte && vb.dentroDeBus.contains ("Synth lead"), "la pista que entra por el bus no se cuenta aparte");
+        CHEQUEAR (std::abs (sumaB - 100.0f) < 2.0f, "con bus: los porcentajes suman 100 (" + juce::String (sumaB) + ")");
+        CHEQUEAR (bus::adivinarTipoCanal ("Drum Bus") == bus::tipoBateria && bus::adivinarTipoCanal ("Bajo DI") == bus::tipoBajo,
+                  "adivina el tipo por el nombre");
+        c->liberar (lugarE);
+    }
 
     for (int l : { lugarDet, lugarA, lugarB, lugarC }) c->liberar (l);
 }
