@@ -327,6 +327,22 @@ static void pruebaEcualizador()
     CHEQUEAR (std::abs (pico / 4200.0f - 1.0f) < 0.07f, T ("encuentra dónde sobresale (") + textoHz (pico) + ")");
 }
 
+static void pruebaCodigoPenal()
+{
+    std::cout << "Codigo penal dictado por el Detective\n";
+    auto com = bus::Comisaria::obtener();
+    uint32_t seq = 0;
+    bool cambio = false;
+    com->leerCodigo (seq, cambio);
+    com->dictarCodigo (3);
+    const int g = com->leerCodigo (seq, cambio);
+    CHEQUEAR (cambio && g == 3, "el género del master viaja por la comisaría");
+    CHEQUEAR (com->hayCodigoDictado(), "con el Detective latiendo, el código está dictado");
+    com->leerCodigo (seq, cambio);
+    CHEQUEAR (! cambio, "sin cambios no se vuelve a avisar");
+    com->dictarCodigo (0);
+}
+
 /** Nivel de salida (dB) de un seno de 1 kHz con amplitud dada, después de un proceso. */
 template <typename Fn>
 static float salidaDb (float amplitud, Fn&& procesar, int bloques = 200, double hz = 1000.0)
@@ -531,6 +547,7 @@ int main()
     pruebaLetra();
     pruebaForense();
     pruebaComisariaYProyeccion();
+    pruebaCodigoPenal();
     std::cout << (fallas == 0 ? "\nTODO OK\n" : "\nHAY FALLAS: " + std::to_string (fallas) + "\n");
     return fallas == 0 ? 0 : 1;
 }

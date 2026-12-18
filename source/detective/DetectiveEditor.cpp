@@ -67,6 +67,7 @@ DetectiveEditor::DetectiveEditor (DetectiveProcessor& p) : AudioProcessorEditor 
         genero.addItem (T ("Código penal: ") + nombreGenero (i), i + 1);
     genero.setSelectedId (proc.genero + 1, juce::dontSendNotification);
     genero.onChange = [this] { proc.genero = genero.getSelectedId() - 1; };
+    genero.setTooltip (T ("El código penal del master manda: todas las Víctimas de la sesión lo siguen"));
     addAndMakeVisible (genero);
 
     sobrio.setToggleState (proc.sobrio, juce::dontSendNotification);

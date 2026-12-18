@@ -105,6 +105,8 @@ public:
 
     const CodigoPenal& codigo() const { return codigosPenales()[(size_t) juce::jlimit (0, 5, genero)]; }
     void cambiarGenero (int g);
+    /** true mientras hay un Detective en el master dictando el código penal. */
+    bool codigoDelDetective() const { return codigoDictado; }
     juce::String resumen() const;
 
     // --- Escena del crimen: EQ con personalidades -------------------------------
@@ -227,6 +229,9 @@ private:
     bool hayAntesEq = false;
     std::atomic<bool> antesEqListo { false };
     uint32_t seqEqVista = 0;
+    uint32_t seqCodigoVista = 0;
+    bool codigoDictado = false;
+    void revisarCodigoPenal();
     juce::String textoSentenciaEq;
 
     Dinamica medidor, medidorEntrada;

@@ -108,6 +108,19 @@ void DetectiveProcessor::timerCallback()
 {
     if (comisaria->ok() && lugar >= 0)
         comisaria->latido (lugar);
+    if (comisaria->ok())
+    {
+        // El código penal del master manda: se dicta a todas las instancias.
+        if (genero != generoDictado)
+        {
+            generoDictado = genero;
+            comisaria->dictarCodigo (genero);
+        }
+        else
+        {
+            comisaria->latidoCodigo();
+        }
+    }
     if (pedidoMarca.exchange (false))
         alternarAnalisis();
 
