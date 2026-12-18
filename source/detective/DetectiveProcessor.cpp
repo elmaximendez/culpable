@@ -223,6 +223,18 @@ void DetectiveProcessor::ejecutarSentencia()
     double quitado = 0;
     for (auto& s : ultimo.sospechosos)
     {
+        if (s.eq.activa)
+        {
+            // A la voz no se le recorta desde un Testigo: se le carga el EQ en la Víctima.
+            comisaria->escribirEq (s.eq);
+            eqEjecutado = true;
+            for (auto& m : s.eq.movimientos)
+            {
+                const double g = std::pow (10.0, std::min (0.0f, m.db) / 20.0);
+                quitado += std::max (0.0f, s.porcentaje) / 100.0 * (1.0 - g * g);
+            }
+            continue;
+        }
         if (! s.datos.activa)
             continue;
         comisaria->escribirSentencia (s.lugar, s.datos);
@@ -240,9 +252,11 @@ void DetectiveProcessor::ejecutarSentencia()
 
 void DetectiveProcessor::apelar (bool escucharAntes)
 {
-    antes.store (escucharAntes && ! ejecutadas.empty());
+    antes.store (escucharAntes && sentenciaEjecutada());
     for (auto& [l, d] : ejecutadas)
         comisaria->suspenderSentencia (l, escucharAntes);
+    if (eqEjecutado)
+        comisaria->suspenderEq (escucharAntes);
     sendChangeMessage();
 }
 
@@ -251,6 +265,9 @@ void DetectiveProcessor::deshacer()
     for (auto& [l, d] : ejecutadas)
         comisaria->escribirSentencia (l, {});
     ejecutadas.clear();
+    if (eqEjecutado)
+        comisaria->escribirEq ({}); // la Víctima vuelve el EQ a como estaba
+    eqEjecutado = false;
     antes.store (false);
     compensacionDb = 0.0f;
     sendChangeMessage();

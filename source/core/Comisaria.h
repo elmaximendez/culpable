@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Comun.h"
+#include "Ecualizador.h"
 
 /*  La Comisaría: memoria compartida entre todas las instancias de Culpable de la
     máquina (Víctima, Testigos y Detective), aunque el DAW las cargue en procesos
@@ -149,6 +150,23 @@ struct Lugar
     Cuadro cuadros[kFrames];
 };
 
+/** Sentencia de EQ que el Detective le dicta a la Víctima (hay una sola víctima). */
+struct MovimientoEq
+{
+    int32_t banda;
+    float hz, db, q;
+};
+
+struct SentenciaEq
+{
+    static constexpr int kMax = 4;
+    std::atomic<uint32_t> seq;
+    int32_t activa, personalidad, cantidad;
+    MovimientoEq mov[kMax];
+    std::atomic<int32_t> suspendida; // Apelar: escuchar el EQ como estaba
+    int32_t reservado;
+};
+
 struct Memoria
 {
     uint32_t magia, version;
@@ -157,6 +175,7 @@ struct Memoria
     std::atomic<int64_t> victimaLatidoMs;
     Tabla eses;   // dónde están las eses de la voz (las publica la Víctima)
     Tabla frases; // dónde canta la voz
+    SentenciaEq eqVictima;
     Lugar lugares[kSlots];
 };
 
@@ -208,6 +227,13 @@ public:
     DatosSentencia leerSentencia (int lugar, uint32_t& seqVista, bool& cambio) const;
     void suspenderSentencia (int lugar, bool suspendida);
     bool sentenciaSuspendida (int lugar) const;
+
+    /** El Detective le dicta un EQ a la Víctima (activa = false: deshacer). */
+    void escribirEq (const eq::Propuesta& p);
+    /** La Víctima lee si hay una sentencia de EQ nueva desde seqVista. */
+    eq::Propuesta leerEq (uint32_t& seqVista, bool& cambio) const;
+    void suspenderEq (bool suspendida);
+    bool eqSuspendida() const;
 
     void latidoVictima();
     bool victimaViva() const;

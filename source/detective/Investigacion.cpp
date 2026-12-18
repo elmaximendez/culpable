@@ -35,6 +35,78 @@ juce::String nombrePapel (Papel p)
     return {};
 }
 
+float Investigacion::picoEnBanda (const std::vector<float>& espectroDb, double sr, float lo, float hi, float pendienteDbOct)
+{
+    const float centro = std::sqrt (lo * hi);
+    if (espectroDb.empty())
+        return centro;
+    const int k0 = std::max (1, binDe (lo, sr)), k1 = std::min ((int) espectroDb.size() - 1, binDe (hi, sr));
+    // Se suaviza un sexto de octava para no caer en un armónico suelto.
+    float mejor = -1.0e9f, hz = centro;
+    int kMejor = -1;
+    for (int k = k0; k <= k1; ++k)
+    {
+        const double f = (double) k * sr / bus::kTamFft;
+        const int a = std::max (1, (int) (k / 1.06)), b = std::min ((int) espectroDb.size() - 1, (int) (k * 1.06) + 1);
+        double e = 0;
+        for (int j = a; j <= b; ++j)
+            e += std::pow (10.0, espectroDb[(size_t) j] / 10.0);
+        const float nivel = aDb (e / (b - a + 1)) - pendienteDbOct * (float) std::log2 (f / 1000.0);
+        if (nivel > mejor)
+        {
+            mejor = nivel;
+            kMejor = k;
+        }
+    }
+    // Afinado: el bin más alto alrededor de lo elegido.
+    if (kMejor > 0)
+    {
+        int kPico = kMejor;
+        for (int j = std::max (k0, (int) (kMejor / 1.06)); j <= std::min (k1, (int) (kMejor * 1.06) + 1); ++j)
+            if (espectroDb[(size_t) j] > espectroDb[(size_t) kPico])
+                kPico = j;
+        hz = (float) ((double) kPico * sr / bus::kTamFft);
+    }
+    // Redondeo como en una perilla: 10 Hz abajo de 1 kHz, 100 Hz arriba.
+    return hz < 1000.0f ? std::round (hz / 10.0f) * 10.0f : std::round (hz / 100.0f) * 100.0f;
+}
+
+eq::Propuesta Investigacion::propuestaParaLaVoz (Sintoma s, float porcentajeVoz, float picoHz, float db)
+{
+    eq::Propuesta p;
+    switch (s)
+    {
+        case Sintoma::barro:
+            p.personalidad = eq::consola;
+            p.movimientos.push_back ({ eq::conMediosGraves, picoHz, db, 1.4f });
+            break;
+        case Sintoma::chillido:
+            // Corte angosto donde raspa: la Consola, con Q proporcional.
+            p.personalidad = eq::consola;
+            p.movimientos.push_back ({ eq::conMediosAgudos, picoHz, db, 2.0f });
+            break;
+        case Sintoma::retumbe:
+            p.personalidad = eq::consola;
+            p.movimientos.push_back ({ eq::conPasaAltos, 90.0f, 0.0f, 0.7f });
+            break;
+        case Sintoma::tapaLaVoz:
+        {
+            // Que pase por encima: presencia y aire con la Lámpara, que suben sin raspar.
+            const float sube = std::round (juce::jlimit (1.0f, 3.0f, (60.0f - porcentajeVoz) / 10.0f) * 2.0f) / 2.0f;
+            p.personalidad = eq::lampara;
+            p.movimientos.push_back ({ eq::lamMedios, juce::jlimit (1500.0f, 4000.0f, picoHz), sube, 0.7f });
+            p.movimientos.push_back ({ eq::lamAire, 10000.0f, sube, 0.6f });
+            break;
+        }
+        case Sintoma::sibilancia: // las eses se tratan en la línea de la Víctima
+        case Sintoma::automatico:
+        case Sintoma::cantidad:
+            return p;
+    }
+    p.activa = true;
+    return p;
+}
+
 std::vector<double> Investigacion::resolverGanancias (const std::vector<double>& A, const std::vector<double>& b, int n)
 {
     std::vector<double> g ((size_t) n, 1.0);
@@ -530,7 +602,16 @@ Veredicto Investigacion::juzgar (const Expediente& x, Sintoma pedido, const Codi
         suma += s.porcentaje;
         const bool esVoz = s.meta.rol == bus::rolVictima;
         if (sintoma == Sintoma::tapaLaVoz && esVoz)
+        {
             s.papel = Papel::victima;
+            // Si los demás se llevan mucho de su lugar, también se la ayuda a ella a pasar.
+            if (s.porcentaje < 60.0f)
+            {
+                const float pico = picoEnBanda (v.espectroDb, sr, v.info.loHz, v.info.hiHz, codigo.pendienteDbOct);
+                s.eq = propuestaParaLaVoz (sintoma, s.porcentaje, pico, 0.0f);
+                s.sentencia = T ("La voz (en su EQ) · ") + s.eq.describir() + ".";
+            }
+        }
         else if (s.energiaRelDb < -30.0f || s.ganancia <= 0.0f)
             s.papel = Papel::coartada;
         else if (s.porcentaje >= 20.0f && ! hayCulpable)
@@ -551,16 +632,24 @@ Veredicto Investigacion::juzgar (const Expediente& x, Sintoma pedido, const Codi
             continue;
 
         const auto nombre = s.meta.nombre.isNotEmpty() ? s.meta.nombre : T ("Pista");
+        float db = -juce::jlimit (1.5f, 6.0f, s.porcentaje / 100.0f * 8.0f);
+        db = std::round (db * 2.0f) / 2.0f;
+
         if (esVoz)
         {
-            s.sentencia = sintoma == Sintoma::sibilancia || sintoma == Sintoma::chillido
-                            ? T ("La voz misma: abrí la Víctima, elegí las eses en la línea y dictá la sentencia ahí.")
-                            : T ("La voz: revisá su EQ en ") + rangoHz (v.info.loHz, v.info.hiHz) + ".";
+            if (sintoma == Sintoma::sibilancia)
+            {
+                s.sentencia = T ("La voz misma: abrí la Víctima, elegí las eses en la línea y dictá la sentencia ahí.");
+                continue;
+            }
+            const float pico = picoEnBanda (v.espectroDb, sr, v.info.loHz, v.info.hiHz, codigo.pendienteDbOct);
+            s.eq = propuestaParaLaVoz (sintoma, s.porcentaje, pico, db);
+            s.sentencia = T ("La voz (en su EQ) · ") + s.eq.describir() + ".";
+            if (sintoma == Sintoma::chillido)
+                s.sentencia << T (" Las asperezas puntuales, en la línea de la Víctima.");
             continue;
         }
 
-        float db = -juce::jlimit (1.5f, 6.0f, s.porcentaje / 100.0f * 8.0f);
-        db = std::round (db * 2.0f) / 2.0f;
         s.datos.activa = true;
         s.datos.db = db;
         s.datos.loHz = v.info.loHz;

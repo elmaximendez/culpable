@@ -8,7 +8,7 @@ namespace culpable::bus
 namespace
 {
 constexpr uint32_t kMagia = 0x43554c50; // "CULP"
-constexpr uint32_t kVersion = 1;
+constexpr uint32_t kVersion = 2;
 
 juce::File archivoComisaria()
 {
@@ -326,6 +326,59 @@ void Comisaria::suspenderSentencia (int i, bool suspendida)
 bool Comisaria::sentenciaSuspendida (int i) const
 {
     return mem != nullptr && i >= 0 && i < kSlots && mem->lugares[i].sentSuspendida.load() != 0;
+}
+
+void Comisaria::escribirEq (const eq::Propuesta& p)
+{
+    if (mem == nullptr)
+        return;
+    auto& e = mem->eqVictima;
+    escribirConSeq (e.seq, [&]
+    {
+        e.activa = p.activa ? 1 : 0;
+        e.personalidad = p.personalidad;
+        e.cantidad = std::min ((int) p.movimientos.size(), SentenciaEq::kMax);
+        for (int i = 0; i < e.cantidad; ++i)
+        {
+            const auto& m = p.movimientos[(size_t) i];
+            e.mov[i] = { m.banda, m.hz, m.db, m.q };
+        }
+    });
+    e.suspendida.store (0);
+}
+
+eq::Propuesta Comisaria::leerEq (uint32_t& seqVista, bool& cambio) const
+{
+    eq::Propuesta p;
+    cambio = false;
+    if (mem == nullptr)
+        return p;
+    const auto& e = mem->eqVictima;
+    uint32_t leida = 0;
+    if (leerConSeq (e.seq, [&]
+        {
+            p.activa = e.activa != 0;
+            p.personalidad = e.personalidad;
+            p.movimientos.clear();
+            for (int i = 0; i < juce::jlimit (0, SentenciaEq::kMax, e.cantidad); ++i)
+                p.movimientos.push_back ({ e.mov[i].banda, e.mov[i].hz, e.mov[i].db, e.mov[i].q });
+        }, &leida))
+    {
+        cambio = leida != seqVista;
+        seqVista = leida;
+    }
+    return p;
+}
+
+void Comisaria::suspenderEq (bool suspendida)
+{
+    if (mem != nullptr)
+        mem->eqVictima.suspendida.store (suspendida ? 1 : 0);
+}
+
+bool Comisaria::eqSuspendida() const
+{
+    return mem != nullptr && mem->eqVictima.suspendida.load() != 0;
 }
 
 void Comisaria::latidoVictima()

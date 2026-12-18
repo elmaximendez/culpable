@@ -62,7 +62,7 @@ void VictimaEditor::VentanaPrevia::resized()
 
 // ============================================================================
 VictimaEditor::VictimaEditor (VictimaProcessor& p)
-    : AudioProcessorEditor (p), proc (p), linea (p)
+    : AudioProcessorEditor (p), proc (p), linea (p), escena (p)
 {
     setLookAndFeel (&laf);
 
@@ -172,10 +172,12 @@ VictimaEditor::VictimaEditor (VictimaProcessor& p)
     for (auto* b : { &sugerida, &ejecutar, &apelarAntes, &apelarDespues, &deshacer })
         addAndMakeVisible (*b);
 
+    addAndMakeVisible (escena);
+
     proc.addChangeListener (this);
     setResizable (true, true);
-    setResizeLimits (780, 440, 2400, 1100);
-    setSize (960, 580);
+    setResizeLimits (960, 760, 2400, 1400);
+    setSize (1000, 860);
     sincronizar();
     startTimerHz (30);
 }
@@ -248,6 +250,7 @@ void VictimaEditor::sincronizar()
         resized();
     }
     refrescarFicha();
+    escena.sincronizar();
     linea.repaint();
     repaint();
 }
@@ -313,6 +316,7 @@ void VictimaEditor::abrirDeVerdad()
 void VictimaEditor::timerCallback()
 {
     linea.tick();
+    escena.tick();
     if (proc.estaSonando() && linea.seleccionadas().empty())
         refrescarFicha();
     if (proc.estado() == VictimaProcessor::Estado::investigando && ! proc.sobrio)
@@ -518,6 +522,10 @@ void VictimaEditor::resized()
     {
         zonaAlerta = {};
     }
+
+    // Escena del crimen (EQ y dinámica)
+    escena.setBounds (r.removeFromBottom (EscenaEq::kAlto));
+    r.removeFromBottom (12);
 
     // Ficha
     zonaFicha = r.removeFromBottom (64);

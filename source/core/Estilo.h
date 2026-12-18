@@ -69,6 +69,9 @@ public:
     void drawPopupMenuBackground (juce::Graphics&, int w, int h) override;
     void drawLinearSlider (juce::Graphics&, int x, int y, int w, int h, float pos, float min, float max,
                            juce::Slider::SliderStyle, juce::Slider&) override;
+    /** Perilla de consola. Con la propiedad "bipolar" el arco sale del centro (para ±dB);
+        con "acento" (un color en ARGB) el arco toma ese color. */
+    void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos, float a0, float a1, juce::Slider&) override;
 };
 
 /** Cinta amarilla de "no pasar" alrededor de un rectángulo. */

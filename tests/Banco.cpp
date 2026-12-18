@@ -319,6 +319,63 @@ int main (int argc, char** argv)
     CHEQUEAR (bajaHats < -1.0f, "el hi-hat baja " + textoDb (bajaHats) + " sólo cuando cae sobre una ese");
     CHEQUEAR (std::abs (cambioFuera) < 0.5f, "fuera de las eses el hi-hat no cambia (" + textoDb (cambioFuera) + ")");
 
+    std::cout << "El Detective dicta el EQ de la voz\n";
+    {
+        se.detective.deshacer();
+        se.detective.sintoma = (int) Sintoma::chillido;
+        se.tocar (s, 1.0, 5.0, nullptr, nullptr, 4.5);
+        Sesion::bombear (50);
+        const auto& vc = se.detective.veredicto();
+        const Sospechoso* voz = nullptr;
+        for (auto& x : vc.sospechosos)
+        {
+            std::cout << "  " << x.meta.nombre << ": " << x.porcentaje << "% " << nombrePapel (x.papel) << " | " << x.sentencia << "\n";
+            if (x.meta.rol == bus::rolVictima)
+                voz = &x;
+        }
+        CHEQUEAR (voz != nullptr && voz->eq.activa && voz->eq.personalidad == eq::consola,
+                  "chillido en la voz: la sentencia propone un corte con la Consola");
+        se.detective.ejecutarSentencia();
+        for (int k = 0; k < 20; ++k) Sesion::bombear (20);
+        const auto a = se.victima.ajustesEq();
+        CHEQUEAR (a.encendido && a.personalidad == eq::consola && a.con.maDb < -1.0f && a.con.maHz > 2000.0f && a.con.maHz < 5000.0f,
+                  "Ejecutar sentencia carga el EQ en la Víctima: " + se.victima.sentenciaEqDetective());
+        se.detective.apelar (true);
+        CHEQUEAR (se.victima.eqEnApelacion(), "Apelar: la Víctima escucha el EQ como estaba");
+        se.detective.apelar (false);
+        CHEQUEAR (se.victima.dinamica().segundosVoz > 3.0, "mide la dinámica por banda mientras suena ("
+                  + juce::String (se.victima.dinamica().segundosVoz, 1) + " s de voz)");
+        std::cout << se.victima.dinamica().texto << "\n";
+    }
+
+    std::cout << "La cadena: proponer, antes y después, orden\n";
+    {
+        se.tocar (s, 0.5, 8.0);
+        for (int k = 0; k < 20; ++k) Sesion::bombear (20);
+        se.victima.proponerCadena();
+        std::cout << "  " << se.victima.textoPropuesta() << "\n";
+        const auto c = se.victima.ajustesCadena();
+        CHEQUEAR (c.lim.encendido && se.victima.puedeDeshacerPropuesta(), "propone la cadena entera desde la dinámica");
+        std::vector<float> conCadena, sinCadena;
+        se.tocar (s, 1.0, 8.0, &conCadena);
+        se.victima.setAntesCadena (true);
+        se.tocar (s, 1.0, 8.0, &sinCadena);
+        se.victima.setAntesCadena (false);
+        auto energia = [] (const std::vector<float>& x) { double e = 0; for (auto v : x) e += (double) v * v; return aDb (e); };
+        const float diferencia = energia (sinCadena) - energia (conCadena);
+        CHEQUEAR (std::abs (diferencia) < 1.5f, T ("Antes y Después suenan al mismo volumen (") + textoDb (diferencia, 1, true) + ")");
+        auto o = se.victima.orden();
+        std::swap (o[1], o[3]);
+        se.victima.setOrden (o);
+        juce::MemoryBlock estado;
+        se.victima.getStateInformation (estado);
+        VictimaProcessor copia;
+        copia.setStateInformation (estado.getData(), (int) estado.getSize());
+        CHEQUEAR (copia.orden() == o && copia.ajustesCadena() == se.victima.ajustesCadena(), "el orden y la cadena vuelven con el proyecto");
+        std::swap (o[1], o[3]);
+        se.victima.setOrden (o);
+    }
+
     std::cout << "Evidencia alterada\n";
     {
         Senales otra = s;
@@ -349,6 +406,85 @@ int main (int argc, char** argv)
         std::unique_ptr<juce::AudioProcessorEditor> ed (se.detective.createEditor());
         for (int k = 0; k < 40; ++k) Sesion::bombear (25);
         capturar (*ev, carpeta.getChildFile ("victima.png"));
+
+        // La Lámpara con un ajuste de brillo
+        {
+            auto a = se.victima.ajustesEq();
+            auto otra = a;
+            otra.personalidad = eq::lampara;
+            otra.lam.gravesPaso = 2;
+            otra.lam.realce = 4.0f;
+            otra.lam.atenuar = 5.0f;
+            otra.lam.mediosPaso = 7;
+            otra.lam.mediosDb = 2.0f;
+            otra.lam.airePaso = 4;
+            otra.lam.aire = 4.0f;
+            otra.lam.calor = 3.5f;
+            eq::escribirTodo (se.victima.parametros, otra);
+            for (int k = 0; k < 10; ++k) Sesion::bombear (25);
+            capturar (*ev, carpeta.getChildFile ("victima-lampara.png"));
+            otra.personalidad = eq::grafico;
+            otra.gra.db = { 0, -2, 0, -3, 0, 1.5f, 3, 2, 0, 2.5f };
+            eq::escribirTodo (se.victima.parametros, otra);
+            for (int k = 0; k < 10; ++k) Sesion::bombear (25);
+            capturar (*ev, carpeta.getChildFile ("victima-grafico.png"));
+            otra.personalidad = eq::claseA;
+            otra.ca.pasaAltosPaso = 2;
+            otra.ca.gravesPaso = 1;
+            otra.ca.gravesDb = -3.0f;
+            otra.ca.mediosPaso = 3;
+            otra.ca.mediosDb = 4.0f;
+            otra.ca.agudosDb = 2.0f;
+            otra.ca.hierro = 4.0f;
+            eq::escribirTodo (se.victima.parametros, otra);
+            for (int k = 0; k < 10; ++k) Sesion::bombear (25);
+            capturar (*ev, carpeta.getChildFile ("victima-clasea.png"));
+            otra.personalidad = eq::aire;
+            otra.ai.db = { 0, -1.5f, -2.0f, 0, 1.0f };
+            otra.ai.airePaso = 3;
+            otra.ai.aireDb = 6.0f;
+            eq::escribirTodo (se.victima.parametros, otra);
+            for (int k = 0; k < 10; ++k) Sesion::bombear (25);
+            capturar (*ev, carpeta.getChildFile ("victima-aire.png"));
+            eq::escribirTodo (se.victima.parametros, a);
+            for (int k = 0; k < 4; ++k) Sesion::bombear (25);
+        }
+        // Las otras solapas
+        if (auto* ve = dynamic_cast<VictimaEditor*> (ev.get()))
+        {
+            auto& escena = ve->escenaDelCrimen();
+            se.tocar (s, 1.0, 3.0);
+            const std::pair<int, const char*> solapas[] = { { cadena::modCompresor, "victima-compresor.png" },
+                                                            { cadena::modSaturacion, "victima-saturacion.png" },
+                                                            { cadena::modLimitador, "victima-limitador.png" } };
+            for (auto [m, archivo] : solapas)
+            {
+                escena.elegirSolapa (m);
+                for (int k = 0; k < 10; ++k) Sesion::bombear (25);
+                capturar (*ev, carpeta.getChildFile (archivo));
+            }
+            // Los modelos nuevos de compresor y saturación
+            {
+                const auto antes = se.victima.ajustesCadena();
+                auto otra = antes;
+                otra.comp.encendido = true;
+                otra.comp.modelo = cadena::diodo;
+                otra.comp.umbralDb = -28;
+                otra.comp.ratio = 4;
+                otra.sat.encendido = true;
+                otra.sat.caracter = cadena::excitador;
+                otra.sat.drive = 5;
+                cadena::escribirTodo (se.victima.parametros, otra);
+                escena.elegirSolapa (cadena::modCompresor);
+                for (int k = 0; k < 10; ++k) Sesion::bombear (25);
+                capturar (*ev, carpeta.getChildFile ("victima-diodo.png"));
+                escena.elegirSolapa (cadena::modSaturacion);
+                for (int k = 0; k < 10; ++k) Sesion::bombear (25);
+                capturar (*ev, carpeta.getChildFile ("victima-excitador.png"));
+                cadena::escribirTodo (se.victima.parametros, antes);
+            }
+            escena.elegirSolapa (cadena::modEq);
+        }
         capturar (*et, carpeta.getChildFile ("testigo.png"));
         capturar (*ed, carpeta.getChildFile ("detective.png"));
 
@@ -363,6 +499,15 @@ int main (int argc, char** argv)
         for (int k = 0; k < 40; ++k) Sesion::bombear (25);
         capturar (*ed, carpeta.getChildFile ("detective-escuchando.png"));
         se.detective.terminarAnalisis();
+    }
+
+    std::cout << "Deshacer la sentencia de EQ\n";
+    {
+        se.detective.deshacer();
+        for (int k = 0; k < 20; ++k) Sesion::bombear (20);
+        const auto a = se.victima.ajustesEq();
+        CHEQUEAR (a.personalidad == eq::lampara && std::abs (a.con.maDb) < 0.01f && se.victima.sentenciaEqDetective().isEmpty(),
+                  "Deshacer vuelve el EQ de la Víctima a como estaba");
     }
 
     sesion.reset();

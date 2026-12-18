@@ -248,8 +248,17 @@ private:
 VictimaProcessor::VictimaProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput ("Entrada", juce::AudioChannelSet::stereo(), true)
-                          .withOutput ("Salida", juce::AudioChannelSet::stereo(), true))
+                          .withOutput ("Salida", juce::AudioChannelSet::stereo(), true)),
+      parametros (*this, nullptr, "EQ", []
+      {
+          auto l = eq::crearParametros();
+          cadena::agregarParametros (l);
+          return l;
+      }())
 {
+    lectorEq.conectar (parametros);
+    lectorCadena.conectar (parametros);
+    parametros.state.setProperty ("orden", cadena::ordenATexto (cadena::ordenPorDefecto()), nullptr);
     comisaria = bus::Comisaria::obtener();
     lugar = comisaria->reclamar (-1);
     hilo = std::make_unique<Hilo> (*this);
@@ -287,6 +296,14 @@ void VictimaProcessor::prepareToPlay (double sampleRate, int bloque)
         e.reset();
     eqFiltro.plano();
     eqDbActual = 0;
+    motorEq.preparar (sr, getTotalNumOutputChannels());
+    compresor.preparar (sr, getTotalNumOutputChannels());
+    saturador.preparar (sr, getTotalNumOutputChannels());
+    limitador.preparar (sr, getTotalNumOutputChannels());
+    seco.setSize (std::max (2, getTotalNumOutputChannels()), std::max (bloque, 32) * 2);
+    monoSeco.assign ((size_t) std::max (bloque, 32) * 2, 0.0f);
+    medidor.preparar (sr);
+    medidorEntrada.preparar (sr);
     if (comisaria->ok())
         comisaria->escribirMeta (lugar, bus::rolVictima, bus::posPista, 0, nombrePista.isNotEmpty() ? nombrePista : T ("Voz principal"), sr);
 }
@@ -435,10 +452,74 @@ void VictimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         }
     }
 
-    // 4) Lo que sale de la voz va a la Comisaría para el Detective.
+    // 4) Escena del crimen: la cadena (EQ, compresor, saturación, limitador) en el
+    //    orden elegido. En "Apelar" del Detective, el EQ suena como estaba antes de su sentencia.
+    if (seco.getNumSamples() >= n)
+    {
+        const int ch = std::min (buffer.getNumChannels(), seco.getNumChannels());
+        for (int c = 0; c < ch; ++c)
+            seco.copyFrom (c, 0, buffer, c, 0, n);
+        juce::AudioBuffer<float> vistaSeco (seco.getArrayOfWritePointers(), ch, n);
+
+        auto ajustes = lectorEq.leer();
+        if (antesEqListo.load (std::memory_order_acquire) && comisaria->ok() && comisaria->eqSuspendida())
+        {
+            const juce::SpinLock::ScopedTryLockType l (candadoAntesEq);
+            if (l.isLocked())
+                ajustes = antesEq;
+        }
+        const auto cad = lectorCadena.leer();
+        for (auto m : cadena::desempacar (ordenEmpacado.load (std::memory_order_relaxed)))
+        {
+            switch (m)
+            {
+                case cadena::modEq:         motorEq.procesar (buffer, ajustes); break;
+                case cadena::modCompresor:  if (cad.comp.encendido) compresor.procesar (buffer, cad.comp); else compresor.reiniciar(); break;
+                case cadena::modSaturacion: if (cad.sat.encendido) saturador.procesar (buffer, cad.sat); else saturador.reiniciar(); break;
+                case cadena::modLimitador:  if (cad.lim.encendido) limitador.procesar (buffer, cad.lim); else limitador.reiniciar(); break;
+                default: break;
+            }
+        }
+
+        // Antes y después al mismo volumen: se mide cuánto cambia el nivel la cadena
+        // (~3 s) y el "antes" se escucha con esa diferencia compensada.
+        if (corre)
+        {
+            double ps = 0, pm = 0;
+            for (int c = 0; c < ch; ++c)
+            {
+                const auto* x = seco.getReadPointer (c);
+                const auto* y = buffer.getReadPointer (c);
+                for (int i = 0; i < n; ++i)
+                {
+                    ps += (double) x[i] * x[i];
+                    pm += (double) y[i] * y[i];
+                }
+            }
+            const double k = std::exp (-(double) n / (3.0 * sr));
+            potSeco = potSeco * k + ps * (1.0 - k);
+            potMojado = potMojado * k + pm * (1.0 - k);
+            if (potSeco > 1.0e-12 && potMojado > 1.0e-12)
+                compCadenaDb.store (juce::jlimit (-18.0f, 18.0f, aDb (potMojado / potSeco)), std::memory_order_relaxed);
+            medidorEntrada.procesar (aMono (vistaSeco, monoSeco), n);
+        }
+        if (antesCadena.load (std::memory_order_relaxed))
+        {
+            const float g = desdeDbAGanancia (compCadenaDb.load (std::memory_order_relaxed));
+            for (int c = 0; c < ch; ++c)
+            {
+                buffer.copyFrom (c, 0, seco, c, 0, n);
+                buffer.applyGain (c, 0, n, g);
+            }
+        }
+    }
+
+    // 5) Lo que sale de la voz va a la Comisaría para el Detective, y al medidor de dinámica.
+    const float* salida = aMono (buffer, mono);
+    if (corre)
+        medidor.procesar (salida, n);
     if (comisaria->ok() && lugar >= 0)
     {
-        const float* salida = aMono (buffer, mono);
         cuadrador.procesar (salida, n, pos.muestra, corre,
                             [this] (int64_t p, const float* reim) { comisaria->escribirCuadro (lugar, p, reim); });
     }
@@ -459,6 +540,15 @@ void VictimaProcessor::timerCallback()
             comisaria->escribirMeta (lugar, bus::rolVictima, bus::posPista, 0, nombrePista.isNotEmpty() ? nombrePista : T ("Voz principal"), sr);
             publicarEnComisaria();
         }
+    }
+
+    revisarSentenciaEq();
+    medidorEntrada.recoger();
+    if (medidor.recoger() && ++contadorDinamica % 10 == 0) // cada ~0,5 s mientras suena
+    {
+        informeDinamica = medidor.informe (codigo());
+        informeEntrada = medidorEntrada.informe (codigo());
+        sendChangeMessage();
     }
 
     const auto est = estadoActual.load();
@@ -490,6 +580,90 @@ void VictimaProcessor::timerCallback()
         alteradaAvisada = alterada.load();
         sendChangeMessage();
     }
+}
+
+void VictimaProcessor::revisarSentenciaEq()
+{
+    if (! comisaria->ok())
+        return;
+    bool cambio = false;
+    const auto p = comisaria->leerEq (seqEqVista, cambio);
+    if (! cambio)
+        return;
+
+    if (p.activa)
+    {
+        // Una sentencia nueva: se guarda cómo estaba (si ya había una, se conserva el "antes" original).
+        if (! hayAntesEq)
+        {
+            const juce::SpinLock::ScopedLockType l (candadoAntesEq);
+            antesEq = lectorEq.leer();
+            hayAntesEq = true;
+            antesEqListo.store (true, std::memory_order_release);
+        }
+        eq::escribirTodo (parametros, eq::aplicar (antesEq, p));
+        textoSentenciaEq = p.describir();
+    }
+    else if (hayAntesEq)
+    {
+        // El Detective deshizo: vuelve como estaba.
+        antesEqListo.store (false, std::memory_order_release);
+        eq::Ajustes previo;
+        {
+            const juce::SpinLock::ScopedLockType l (candadoAntesEq);
+            previo = antesEq;
+            hayAntesEq = false;
+        }
+        eq::escribirTodo (parametros, previo);
+        textoSentenciaEq.clear();
+    }
+    sendChangeMessage();
+}
+
+void VictimaProcessor::medirDinamicaDeNuevo()
+{
+    medidor.reiniciar();
+    medidorEntrada.reiniciar();
+    informeDinamica = medidor.informe (codigo());
+    informeEntrada = medidorEntrada.informe (codigo());
+    sendChangeMessage();
+}
+
+void VictimaProcessor::setOrden (const cadena::Orden& o)
+{
+    ordenEmpacado.store (cadena::empacar (o));
+    parametros.state.setProperty ("orden", cadena::ordenATexto (o), nullptr);
+    sendChangeMessage();
+}
+
+void VictimaProcessor::proponerCadena()
+{
+    informeEntrada = medidorEntrada.informe (codigo());
+    const auto p = Dinamica::proponer (informeEntrada, lectorCadena.leer());
+    propuestaTexto = p.texto;
+    if (p.lista)
+    {
+        if (! hayAntesPropuesta)
+        {
+            antesPropuesta = lectorCadena.leer();
+            ordenAntesPropuesta = orden();
+            hayAntesPropuesta = true;
+        }
+        cadena::escribirTodo (parametros, p.ajustes);
+        setOrden (p.orden);
+    }
+    sendChangeMessage();
+}
+
+void VictimaProcessor::deshacerPropuesta()
+{
+    if (! hayAntesPropuesta)
+        return;
+    cadena::escribirTodo (parametros, antesPropuesta);
+    setOrden (ordenAntesPropuesta);
+    hayAntesPropuesta = false;
+    propuestaTexto.clear();
+    sendChangeMessage();
 }
 
 void VictimaProcessor::abrirCaso()
@@ -588,6 +762,8 @@ void VictimaProcessor::cambiarGenero (int g)
         Forense::dictarSugerencia (e, codigo());
     if (estadoActual.load() == Estado::casoAbierto)
         textoInforme = resumen();
+    informeDinamica = medidor.informe (codigo());
+    informeEntrada = medidorEntrada.informe (codigo());
     sendChangeMessage();
 }
 
@@ -790,6 +966,7 @@ void VictimaProcessor::getStateInformation (juce::MemoryBlock& destino)
     v.setProperty ("casoAbierto", estadoActual.load() == Estado::casoAbierto, nullptr);
     v.setProperty ("informeCadena", textoCadena, nullptr);
     v.appendChild (perfilVoz.aArbol(), nullptr);
+    v.appendChild (parametros.copyState(), nullptr);
 
     juce::ValueTree evs ("EVIDENCIAS");
     for (auto& e : caso)
@@ -845,6 +1022,11 @@ void VictimaProcessor::setStateInformation (const void* datos, int tam)
     ejecutada = (bool) v.getProperty ("ejecutada", false);
     textoCadena = v.getProperty ("informeCadena").toString();
     perfilVoz = PerfilVoz::desdeArbol (v.getChildWithName ("PERFIL"));
+    if (auto p = v.getChildWithName (parametros.state.getType()); p.isValid())
+    {
+        parametros.replaceState (p.createCopy());
+        ordenEmpacado.store (cadena::empacar (cadena::ordenDesdeTexto (parametros.state.getProperty ("orden").toString())));
+    }
 
     lugarPreferido = (int) v.getProperty ("lugar", -1);
     if (lugarPreferido >= 0 && lugarPreferido != lugar && comisaria->ok())
