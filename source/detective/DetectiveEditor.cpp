@@ -382,6 +382,26 @@ void DetectiveEditor::dibujarForense (juce::Graphics& g, juce::Rectangle<float> 
 void DetectiveEditor::dibujarRueda (juce::Graphics& g, juce::Rectangle<float> r)
 {
     const auto& v = proc.veredicto();
+    const double ahora = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+    const bool animar = ! proc.sobrio;
+    const auto fosforo = juce::Colour (0xff4fe08a);
+
+    // Pared de la rueda de reconocimiento: líneas de altura.
+    {
+        g.saveState();
+        g.reduceClipRegion (r.toNearestInt());
+        g.setFont (maquina (9.0f));
+        for (int i = 0; i <= 7; ++i)
+        {
+            const float y = r.getBottom() - 64.0f - (float) i * (r.getHeight() - 84.0f) / 7.0f;
+            g.setColour (juce::Colours::white.withAlpha (i % 2 == 0 ? 0.07f : 0.035f));
+            g.drawHorizontalLine ((int) y, r.getX() + 6.0f, r.getRight() - 6.0f);
+            g.setColour (color::gris.withAlpha (0.45f));
+            g.drawText (juce::String (150 + i * 10), juce::Rectangle<float> (r.getRight() - 30.0f, y - 11.0f, 26.0f, 10.0f), juce::Justification::right);
+        }
+        g.restoreState();
+    }
+
     if (! v.ok || v.sospechosos.empty())
     {
         g.setColour (color::gris);
@@ -395,8 +415,9 @@ void DetectiveEditor::dibujarRueda (juce::Graphics& g, juce::Rectangle<float> r)
     const float fRueda = fase (0.0f, kRuedaFin);
     const float fSello = proc.analizando() ? 0.0f : fase (kRuedaFin, kSelloFin);
     const int n = std::min (6, (int) v.sospechosos.size());
-    const float ancho = (r.getWidth() - 16.0f) / (float) std::max (n, 3);
-    const float radio = juce::jlimit (26.0f, 46.0f, std::min (ancho * 0.36f, r.getHeight() * 0.25f));
+    const float ancho = (r.getWidth() - 40.0f) / (float) std::max (n, 3);
+    juce::Random azar ((juce::int64) (ahora * 12.0)); // cambia 12 veces por segundo
+    const juce::String glifos = T ("0123456789ABCDEFアイウエオカキクケコサシスセソ#%$&");
 
     for (int i = 0; i < n; ++i)
     {
@@ -405,33 +426,146 @@ void DetectiveEditor::dibujarRueda (juce::Graphics& g, juce::Rectangle<float> r)
         if (aparece <= 0.0f)
             continue;
 
-        auto celda = juce::Rectangle<float> (r.getX() + 8.0f + ancho * (float) i, r.getY() + 10.0f, ancho, r.getHeight() - 20.0f);
-        const auto centro = juce::Point<float> (celda.getCentreX(), celda.getY() + radio + 14.0f);
         const bool apagado = s.papel == Papel::coartada || s.papel == Papel::inocente;
+        const auto col = s.papel == Papel::culpable ? color::rojo : apagado ? color::gris : s.papel == Papel::complice ? color::cinta : colorPapel (s.papel);
         const auto it = mostrado.find (s.lugar);
         const float pct = it != mostrado.end() ? it->second : s.porcentaje;
+        const bool decodificando = animar && (std::abs (pct - s.porcentaje) > 0.4f || aparece < 1.0f);
 
+        auto celda = juce::Rectangle<float> (r.getX() + 12.0f + ancho * (float) i, r.getY() + 16.0f, ancho, r.getHeight() - 24.0f).reduced (8.0f, 0.0f);
         g.saveState();
         g.setOpacity (aparece);
-        dibujarDial (g, centro, radio, std::abs (pct) / 100.0f, colorPapel (s.papel),
-                     s.papel == Papel::coartada ? T ("—") : juce::String (juce::roundToInt (pct)) + "%", apagado);
+
+        // --- Foto de prontuario -------------------------------------------------
+        const float paso = s.papel == Papel::culpable ? 4.0f * fSello : 0.0f; // el culpable da un paso al frente
+        auto foto = celda.withHeight (celda.getHeight() - 92.0f).withSizeKeepingCentre (std::min (celda.getWidth(), 130.0f), celda.getHeight() - 92.0f).translated (0.0f, -paso);
+        g.setColour (juce::Colour (0xff050607));
+        g.fillRect (foto);
+
+        // Lluvia de caracteres mientras escucha
+        if (proc.analizando() && animar)
+        {
+            g.saveState();
+            g.reduceClipRegion (foto.toNearestInt());
+            g.setFont (maquina (10.0f));
+            const int columnas = (int) (foto.getWidth() / 10.0f);
+            for (int c = 0; c < columnas; ++c)
+            {
+                const float velocidad = 40.0f + (float) ((c * 37 + i * 11) % 60);
+                const float cabeza = std::fmod ((float) ahora * velocidad + (float) (c * 53 + i * 29), foto.getHeight() + 60.0f);
+                for (int k = 0; k < 6; ++k)
+                {
+                    const float y = foto.getY() + cabeza - (float) k * 11.0f;
+                    g.setColour (fosforo.withAlpha ((k == 0 ? 0.55f : 0.22f) * (1.0f - (float) k / 6.0f)));
+                    g.drawText (juce::String::charToString (glifos[azar.nextInt (glifos.length())]),
+                                juce::Rectangle<float> (foto.getX() + (float) c * 10.0f, y, 10.0f, 11.0f), juce::Justification::centred, false);
+                }
+            }
+            g.restoreState();
+        }
+
+        // Silueta
+        {
+            auto sil = foto.reduced (foto.getWidth() * 0.2f, 0.0f).withTrimmedTop (foto.getHeight() * 0.14f);
+            const float cab = sil.getWidth() * 0.52f;
+            juce::Path p;
+            p.addEllipse (sil.getCentreX() - cab * 0.5f, sil.getY(), cab, cab * 1.12f);
+            p.addRoundedRectangle (sil.getX(), sil.getY() + cab * 1.2f, sil.getWidth(), sil.getHeight() - cab * 1.2f + 2.0f, sil.getWidth() * 0.3f);
+            g.setColour ((apagado ? color::gris.withAlpha (0.25f) : col.withAlpha (0.18f)));
+            g.fillPath (p);
+            g.setColour ((apagado ? color::gris.withAlpha (0.4f) : col.withAlpha (0.7f)));
+            g.strokePath (p, juce::PathStrokeType (1.0f));
+        }
+
+        // Línea de escaneo (forense)
+        if (animar && (proc.analizando() || decodificando))
+        {
+            const float y = foto.getY() + std::fmod ((float) ahora * 60.0f + (float) i * 23.0f, foto.getHeight());
+            g.setGradientFill (juce::ColourGradient (col.withAlpha (0.0f), 0.0f, y - 14.0f, col.withAlpha (0.35f), 0.0f, y, false));
+            g.fillRect (juce::Rectangle<float> (foto.getX(), y - 14.0f, foto.getWidth(), 14.0f));
+            g.setColour (col.withAlpha (0.8f));
+            g.drawHorizontalLine ((int) y, foto.getX(), foto.getRight());
+        }
+
+        // Esquinas de mira
+        {
+            g.setColour (col.withAlpha (apagado ? 0.5f : 0.95f));
+            const float l = 10.0f;
+            auto f = foto.reduced (2.0f);
+            const juce::Point<float> esq[4] = { f.getTopLeft(), f.getTopRight(), f.getBottomLeft(), f.getBottomRight() };
+            for (int k = 0; k < 4; ++k)
+            {
+                const float dx = (k % 2 == 0) ? l : -l, dy = (k < 2) ? l : -l;
+                g.drawLine (esq[k].x, esq[k].y, esq[k].x + dx, esq[k].y, 1.5f);
+                g.drawLine (esq[k].x, esq[k].y, esq[k].x, esq[k].y + dy, 1.5f);
+            }
+            g.setFont (maquina (9.0f));
+            g.drawText ("ID-" + juce::String (s.lugar + 1).paddedLeft ('0', 3), f.reduced (5.0f, 3.0f), juce::Justification::topLeft);
+        }
+
+        // Porcentaje: dígitos que se decodifican
+        {
+            juce::String num = s.papel == Papel::coartada ? T ("--") : juce::String (juce::roundToInt (pct));
+            if (decodificando)
+            {
+                juce::String mezcla;
+                for (int k = 0; k < num.length(); ++k)
+                    mezcla << (azar.nextFloat() < 0.6f ? juce::String::charToString (glifos[azar.nextInt (10)]) : num.substring (k, k + 1));
+                num = mezcla;
+            }
+            auto zona = foto.withTop (foto.getBottom() - 30.0f);
+            g.setColour (juce::Colours::black.withAlpha (0.6f));
+            g.fillRect (zona);
+            const auto cNum = apagado ? color::gris : (s.papel == Papel::culpable ? color::rojo.brighter (0.2f) : fosforo);
+            g.setColour (cNum.withAlpha (0.25f));
+            g.setFont (maquina (22.0f, true));
+            g.drawText (num + "%", zona.translated (0.0f, 1.0f).expanded (1.0f, 0.0f), juce::Justification::centred, false);
+            g.setColour (cNum);
+            g.drawText (num + "%", zona, juce::Justification::centred, false);
+        }
+
+        // --- Barra de coincidencia por bloques --------------------------------------
+        auto debajo = celda.withTop (foto.getBottom() + paso + 6.0f);
+        {
+            auto barra = debajo.removeFromTop (8.0f).withSizeKeepingCentre (foto.getWidth(), 8.0f);
+            const int bloques = 16;
+            const int llenos = juce::roundToInt (juce::jlimit (0.0f, 1.0f, std::abs (pct) / 100.0f) * bloques);
+            const float w = barra.getWidth() / (float) bloques;
+            for (int k = 0; k < bloques; ++k)
+            {
+                g.setColour (k < llenos ? (apagado ? color::gris : col) : juce::Colours::white.withAlpha (0.06f));
+                g.fillRect (barra.getX() + (float) k * w, barra.getY(), w - 2.0f, barra.getHeight());
+            }
+        }
+
+        // --- Cartel de detenido -----------------------------------------------------
+        debajo.removeFromTop (6.0f);
+        auto cartel = debajo.removeFromTop (46.0f).withSizeKeepingCentre (foto.getWidth() + 10.0f, 46.0f);
+        g.setColour (juce::Colour (0xff0c0d0f));
+        g.fillRect (cartel);
+        g.setColour (juce::Colours::white.withAlpha (0.12f));
+        g.drawRect (cartel, 1.0f);
+        auto t = cartel.reduced (6.0f, 4.0f);
+        g.setColour (color::tiza);
+        g.setFont (maquina (11.5f, true));
+        g.drawFittedText (nombreCorto (s).toUpperCase(), t.removeFromTop (14.0f).toNearestInt(), juce::Justification::centred, 1, 0.6f);
+        g.setColour (color::gris);
+        g.setFont (maquina (9.0f));
+        g.drawText (subtitulo (s), t.removeFromTop (12.0f), juce::Justification::centred, true);
+        g.setColour (col);
+        g.setFont (rotulo (9.5f));
+        g.drawText (s.papel == Papel::complice ? T ("CÓMPLICE") : s.papel == Papel::victima ? T ("VÍCTIMA") : nombrePapel (s.papel).toUpperCase(),
+                    t, juce::Justification::centred, true);
+
         g.restoreState();
 
-        auto texto = celda.withTop (centro.y + radio + 12.0f);
-        g.setColour (color::tiza.withAlpha (aparece));
-        g.setFont (maquina (12.0f, true));
-        g.drawFittedText (nombreCorto (s), texto.removeFromTop (16.0f).toNearestInt(), juce::Justification::centred, 1, 0.6f);
-        g.setColour (color::gris.withAlpha (aparece));
-        g.setFont (rotulo (9.0f));
-        g.drawText (subtitulo (s), texto.removeFromTop (14.0f), juce::Justification::centred, true);
-        g.setColour (colorPapel (s.papel).withAlpha (aparece * (apagado ? 0.6f : 1.0f)));
-        g.setFont (maquina (11.0f));
-        g.drawText (nombrePapel (s.papel), texto.removeFromTop (16.0f), juce::Justification::centred, true);
-
-        // Sello sobre la perilla del culpable
+        // Sello sobre la foto del culpable
         if (fSello > 0.0f && s.papel == Papel::culpable)
-            dibujarSello (g, juce::Rectangle<float> (radio * 2.3f, 26.0f).withCentre (centro.translated (radio * 0.5f, -radio * 0.85f)),
-                          T ("CULPABLE"), color::rojo, -0.2f, 0.9f * fSello);
+            dibujarSello (g, juce::Rectangle<float> (foto.getWidth() * 1.05f, 30.0f).withCentre (foto.getCentre().translated (0.0f, -6.0f)),
+                          T ("CULPABLE"), color::rojo, -0.22f, 0.92f * fSello);
+        else if (fSello > 0.0f && s.papel == Papel::complice)
+            dibujarSello (g, juce::Rectangle<float> (foto.getWidth() * 0.95f, 26.0f).withCentre (foto.getCentre().translated (0.0f, -6.0f)),
+                          T ("CÓMPLICE"), color::cinta, -0.12f, 0.8f * fSello);
     }
 }
 

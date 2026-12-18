@@ -351,6 +351,18 @@ int main (int argc, char** argv)
         capturar (*ev, carpeta.getChildFile ("victima.png"));
         capturar (*et, carpeta.getChildFile ("testigo.png"));
         capturar (*ed, carpeta.getChildFile ("detective.png"));
+
+        // El Detective mientras escucha (con animaciones)
+        se.detective.sobrio = false;
+        se.detective.empezarAnalisis();
+        for (double t = 1.0; t < 4.0; t += 1.0)
+        {
+            se.tocar (s, t, t + 1.0);
+            se.detective.recogerCuadros();
+        }
+        for (int k = 0; k < 40; ++k) Sesion::bombear (25);
+        capturar (*ed, carpeta.getChildFile ("detective-escuchando.png"));
+        se.detective.terminarAnalisis();
     }
 
     sesion.reset();
