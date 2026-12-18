@@ -349,7 +349,7 @@ void VictimaEditor::paint (juce::Graphics& g)
     g.drawText (T ("VÍCTIMA"), marca.removeFromLeft (80.0f), juce::Justification::centredLeft);
 
     // Caso
-    dibujarTarjeta (g, zonaCaso.toFloat());
+    dibujarChasis (g, zonaCaso.toFloat());
     if (proc.estado() == VictimaProcessor::Estado::casoAbierto && proc.sentenciaEjecutada())
         dibujarSello (g, juce::Rectangle<float> (150.0f, 40.0f).withCentre ({ (float) zonaCaso.getRight() - 100.0f, (float) zonaCaso.getCentreY() }),
                       proc.escuchandoAntes() ? T ("APELACIÓN") : T ("SENTENCIADA"), color::rojo, -0.12f, 0.8f);
@@ -366,11 +366,11 @@ void VictimaEditor::paint (juce::Graphics& g)
         g.drawText (T ("EVIDENCIA ALTERADA · la voz cambió desde el análisis"), banda.reduced (14.0f, 0.0f), juce::Justification::centredLeft);
     }
 
-    // Línea
-    dibujarTarjeta (g, zonaLinea.toFloat());
+    // Línea: la pantalla de vidrio
+    dibujarPantalla (g, zonaLinea.toFloat(), proc.estado() == VictimaProcessor::Estado::investigando ? color::cinta : juce::Colours::transparentBlack);
 
     // Ficha de lo elegido
-    dibujarTarjeta (g, zonaFicha.toFloat());
+    dibujarChasis (g, zonaFicha.toFloat());
     {
         const auto& caso = proc.evidencias();
         const auto elegidas = linea.seleccionadas();

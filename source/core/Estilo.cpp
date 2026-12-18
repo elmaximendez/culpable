@@ -281,6 +281,124 @@ void dibujarExpediente (juce::Graphics& g, juce::Rectangle<float> r, const juce:
     }
 }
 
+void dibujarPantalla (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour brillo, float radio)
+{
+    dibujarSombra (g, r, radio, 0.8f);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff07080a), 0.0f, r.getY(), juce::Colour (0xff0b0c0f), 0.0f, r.getBottom(), false));
+    g.fillRoundedRectangle (r, radio);
+    if (! brillo.isTransparent())
+    {
+        g.saveState();
+        g.reduceClipRegion (r.toNearestInt());
+        g.setGradientFill (juce::ColourGradient (brillo.withAlpha (0.16f), r.getCentreX(), r.getCentreY(),
+                                                 brillo.withAlpha (0.0f), r.getCentreX() + r.getWidth() * 0.32f, r.getCentreY(), true));
+        g.fillRect (r);
+        g.restoreState();
+    }
+    // Sombra interna arriba y reflejo del vidrio
+    g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.5f), 0.0f, r.getY(),
+                                             juce::Colours::transparentBlack, 0.0f, r.getY() + 14.0f, false));
+    g.fillRoundedRectangle (r.withHeight (14.0f), radio);
+    g.setColour (juce::Colours::white.withAlpha (0.05f));
+    g.drawRoundedRectangle (r, radio, 1.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.04f));
+    g.drawHorizontalLine ((int) r.getBottom() - 1, r.getX() + radio, r.getRight() - radio);
+}
+
+void dibujarChasis (juce::Graphics& g, juce::Rectangle<float> r, float radio)
+{
+    dibujarSombra (g, r, radio, 1.2f);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a2d33), 0.0f, r.getY(), juce::Colour (0xff1b1d21), 0.0f, r.getBottom(), false));
+    g.fillRoundedRectangle (r, radio);
+    g.setColour (juce::Colours::white.withAlpha (0.09f));
+    g.drawHorizontalLine ((int) r.getY() + 1, r.getX() + radio, r.getRight() - radio);
+    g.setColour (juce::Colours::black.withAlpha (0.7f));
+    g.drawRoundedRectangle (r, radio, 1.0f);
+}
+
+void dibujarModulo (juce::Graphics& g, juce::Rectangle<float> r, float radio)
+{
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff17191c), 0.0f, r.getY(), juce::Colour (0xff1e2024), 0.0f, r.getBottom(), false));
+    g.fillRoundedRectangle (r, radio);
+    // Sombra interna (arriba) y canto de luz (abajo): se lee hundido.
+    g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.45f), 0.0f, r.getY(),
+                                             juce::Colours::transparentBlack, 0.0f, r.getY() + 10.0f, false));
+    g.fillRoundedRectangle (r.withHeight (10.0f), radio);
+    g.setColour (juce::Colours::black.withAlpha (0.55f));
+    g.drawRoundedRectangle (r, radio, 1.0f);
+    g.setColour (juce::Colours::white.withAlpha (0.06f));
+    g.drawHorizontalLine ((int) r.getBottom(), r.getX() + radio, r.getRight() - radio);
+}
+
+void dibujarRotuloVertical (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& texto, juce::Colour c)
+{
+    g.saveState();
+    g.addTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::halfPi, r.getCentreX(), r.getCentreY()));
+    g.setColour (c);
+    g.setFont (rotulo (11.0f).withExtraKerningFactor (0.2f));
+    g.drawText (texto, juce::Rectangle<float> (r.getHeight(), r.getWidth()).withCentre (r.getCentre()), juce::Justification::centred, false);
+    g.restoreState();
+}
+
+void dibujarHalo (juce::Graphics& g, juce::Point<float> c, float radio, juce::Colour col, float alfa)
+{
+    g.setGradientFill (juce::ColourGradient (col.withAlpha (alfa), c.x, c.y, col.withAlpha (0.0f), c.x + radio, c.y, true));
+    g.fillEllipse (juce::Rectangle<float> (radio * 2.0f, radio * 2.0f).withCentre (c));
+}
+
+void dibujarDial (juce::Graphics& g, juce::Point<float> c, float radio, float valor, juce::Colour col,
+                  const juce::String& texto, bool apagado)
+{
+    valor = juce::jlimit (0.0f, 1.0f, valor);
+    const float a0 = juce::MathConstants<float>::pi * 1.25f, a1 = juce::MathConstants<float>::pi * 2.75f;
+    const float rArco = radio, rCuerpo = radio - 9.0f;
+
+    if (! apagado && valor > 0.01f)
+        dibujarHalo (g, c, radio * 1.5f, col, 0.18f * (0.4f + valor));
+
+    // Pista del arco y arco de valor
+    juce::Path pista, arco;
+    pista.addCentredArc (c.x, c.y, rArco, rArco, 0.0f, a0, a1, true);
+    g.setColour (juce::Colours::black.withAlpha (0.6f));
+    g.strokePath (pista, juce::PathStrokeType (3.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    if (valor > 0.0f)
+    {
+        arco.addCentredArc (c.x, c.y, rArco, rArco, 0.0f, a0, a0 + (a1 - a0) * valor, true);
+        const auto cArco = apagado ? color::gris.withAlpha (0.5f) : col;
+        if (! apagado)
+        {
+            g.setColour (cArco.withAlpha (0.25f));
+            g.strokePath (arco, juce::PathStrokeType (8.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        g.setColour (cArco);
+        g.strokePath (arco, juce::PathStrokeType (3.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+    // Cuerpo de la perilla
+    auto cuerpo = juce::Rectangle<float> (rCuerpo * 2.0f, rCuerpo * 2.0f).withCentre (c);
+    dibujarSombra (g, cuerpo, rCuerpo, 1.0f);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a3d44), c.x, cuerpo.getY(), juce::Colour (0xff15171a), c.x, cuerpo.getBottom(), false));
+    g.fillEllipse (cuerpo);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2a2d33), c.x, c.y - rCuerpo * 0.4f, juce::Colour (0xff1c1e22), c.x, c.y + rCuerpo, false));
+    g.fillEllipse (cuerpo.reduced (2.5f));
+    g.setColour (juce::Colours::white.withAlpha (0.08f));
+    g.drawEllipse (cuerpo.reduced (2.5f), 1.0f);
+
+    // Marca del valor
+    const float ang = a0 + (a1 - a0) * valor;
+    const juce::Point<float> p1 (c.x + std::sin (ang) * (rCuerpo - 4.0f), c.y - std::cos (ang) * (rCuerpo - 4.0f));
+    const juce::Point<float> p0 (c.x + std::sin (ang) * (rCuerpo - 10.0f), c.y - std::cos (ang) * (rCuerpo - 10.0f));
+    g.setColour (apagado ? color::gris : col.brighter (0.3f));
+    g.drawLine ({ p0, p1 }, 2.0f);
+
+    if (texto.isNotEmpty())
+    {
+        g.setColour (apagado ? color::gris : color::tiza);
+        g.setFont (maquina (std::max (10.0f, rCuerpo * 0.42f), true));
+        g.drawText (texto, cuerpo, juce::Justification::centred, false);
+    }
+}
+
 MaquinaDeEscribir::MaquinaDeEscribir()
 {
     setInterceptsMouseClicks (false, false);
@@ -327,6 +445,68 @@ void MaquinaDeEscribir::paint (juce::Graphics& g)
     if (visibles < completo.length())
         t << "_";
     g.drawFittedText (t, getLocalBounds(), juce::Justification::topLeft, lineas, 1.0f);
+}
+
+void BotonRedondo::setEncendido (bool e, bool animar)
+{
+    encendido = e;
+    if (e && animar) startTimerHz (30);
+    else stopTimer();
+    repaint();
+}
+
+void BotonRedondo::paintButton (juce::Graphics& g, bool resaltado, bool apretado)
+{
+    const auto r = getLocalBounds().toFloat();
+    const float radio = std::min (r.getWidth(), r.getHeight()) * 0.5f - 24.0f; // margen para el halo
+    const auto c = r.getCentre();
+    const float pulso = encendido ? 0.5f + 0.5f * std::sin (fase * 6.0f) : 0.0f;
+
+    dibujarHalo (g, c, radio + 22.0f, color::rojo, encendido ? 0.22f + 0.15f * pulso : (resaltado ? 0.16f : 0.1f));
+
+    // Aro
+    juce::Path aro;
+    aro.addCentredArc (c.x, c.y, radio, radio, 0.0f, 0.0f, juce::MathConstants<float>::twoPi, true);
+    g.setColour (juce::Colours::black.withAlpha (0.7f));
+    g.strokePath (aro, juce::PathStrokeType (4.0f));
+    if (encendido)
+    {
+        // Tramos que giran, como un radar
+        for (int k = 0; k < 3; ++k)
+        {
+            juce::Path tramo;
+            const float ini = fase * 2.0f + (float) k * juce::MathConstants<float>::twoPi / 3.0f;
+            tramo.addCentredArc (c.x, c.y, radio, radio, 0.0f, ini, ini + 1.2f, true);
+            g.setColour (color::rojo.withAlpha (0.3f));
+            g.strokePath (tramo, juce::PathStrokeType (9.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (color::rojo);
+            g.strokePath (tramo, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+    }
+    else
+    {
+        g.setColour (color::rojo.withAlpha (isEnabled() ? (resaltado ? 0.95f : 0.75f) : 0.3f));
+        g.strokePath (aro, juce::PathStrokeType (2.5f));
+    }
+
+    // Cuerpo
+    auto cuerpo = juce::Rectangle<float> ((radio - 12.0f) * 2.0f, (radio - 12.0f) * 2.0f).withCentre (c);
+    if (apretado)
+        cuerpo = cuerpo.reduced (1.5f);
+    dibujarSombra (g, cuerpo, cuerpo.getWidth() * 0.5f, apretado ? 0.5f : 1.2f);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff383b42), c.x, cuerpo.getY(), juce::Colour (0xff141619), c.x, cuerpo.getBottom(), false));
+    g.fillEllipse (cuerpo);
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff272a30), c.x, cuerpo.getY(), juce::Colour (0xff1a1c20), c.x, cuerpo.getBottom(), false));
+    g.fillEllipse (cuerpo.reduced (3.0f));
+    g.setColour (juce::Colours::white.withAlpha (0.08f));
+    g.drawEllipse (cuerpo.reduced (3.0f), 1.0f);
+
+    g.setColour (isEnabled() ? (encendido ? color::rojo.brighter (0.2f) : color::tiza) : color::gris);
+    g.setFont (rotulo (std::max (12.0f, radio * 0.2f)));
+    g.drawText (textoA, cuerpo.withTrimmedBottom (cuerpo.getHeight() * 0.18f), juce::Justification::centred, false);
+    g.setColour (color::gris);
+    g.setFont (maquina (std::max (10.0f, radio * 0.13f)));
+    g.drawText (textoB, cuerpo.withTrimmedTop (cuerpo.getHeight() * 0.36f), juce::Justification::centred, false);
 }
 
 void Plaquita::paint (juce::Graphics& g)

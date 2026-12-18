@@ -278,6 +278,30 @@ int main (int argc, char** argv)
         if (x.meta.nombre == "Voz (entrada)") entradaNoCuenta = false;
     CHEQUEAR (entradaNoCuenta, "el testigo de la cadena de la voz no se cuenta dos veces");
 
+    std::cout << "Detective: escucha larga (Analizar / Terminar)\n";
+    {
+        se.detective.empezarAnalisis();
+        CHEQUEAR (se.detective.analizando(), "empieza a escuchar");
+        for (double t = 0.5; t < 8.4; t += 1.0)
+        {
+            se.tocar (s, t, std::min (8.5, t + 1.0));
+            se.detective.recogerCuadros();
+        }
+        se.detective.terminarAnalisis();
+        const auto& vl = se.detective.veredicto();
+        CHEQUEAR (vl.ok && se.detective.segundosAnalizados() > 7.0,
+                  "veredicto con " + juce::String (se.detective.segundosAnalizados(), 1) + " s escuchados " + vl.error);
+        bool hats = false, voz = false;
+        for (auto& x : vl.sospechosos)
+        {
+            std::cout << "  " << x.meta.nombre << ": " << x.porcentaje << "% " << nombrePapel (x.papel) << "\n";
+            hats = hats || (x.meta.nombre == "Hi-hat" && x.porcentaje > 10);
+            voz = voz || (x.meta.rol == bus::rolVictima && x.porcentaje > 10);
+        }
+        CHEQUEAR (hats && voz, "escuchando todo el tema también acusa a la voz y al hi-hat");
+        CHEQUEAR (! se.detective.escena().empty(), "la escena muestra todo lo escuchado");
+    }
+
     std::cout << "Ejecutar sentencia del Detective en el Testigo del hi-hat\n";
     se.detective.ejecutarSentencia();
     for (int k = 0; k < 20; ++k) Sesion::bombear (20);
@@ -319,7 +343,7 @@ int main (int argc, char** argv)
     {
         se.victima.sobrio = true;
         se.detective.sobrio = true;
-        se.tocar (s, 1.0, 5.0, nullptr, nullptr, 4.5);
+        se.tocar (s, 1.0, 5.0);
         std::unique_ptr<juce::AudioProcessorEditor> ev (se.victima.createEditor());
         std::unique_ptr<juce::AudioProcessorEditor> et (se.hats.createEditor());
         std::unique_ptr<juce::AudioProcessorEditor> ed (se.detective.createEditor());

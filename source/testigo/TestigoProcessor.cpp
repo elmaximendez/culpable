@@ -63,10 +63,17 @@ void TestigoProcessor::setPosicion (int pos, int pasoCadena)
     sendChangeMessage();
 }
 
+void TestigoProcessor::setTipo (int t)
+{
+    tipoManual = juce::jlimit (-1, (int) bus::cantidadTipos - 1, t);
+    publicarMeta();
+    sendChangeMessage();
+}
+
 void TestigoProcessor::publicarMeta()
 {
     if (comisaria->ok() && lugar >= 0)
-        comisaria->escribirMeta (lugar, bus::rolTestigo, posicion, paso, nombre(), sr);
+        comisaria->escribirMeta (lugar, bus::rolTestigo, posicion, paso, nombre(), sr, tipo());
 }
 
 void TestigoProcessor::updateTrackProperties (const TrackProperties& p)
@@ -241,6 +248,7 @@ void TestigoProcessor::getStateInformation (juce::MemoryBlock& destino)
     v.setProperty ("lugar", lugar, nullptr);
     v.setProperty ("posicion", posicion, nullptr);
     v.setProperty ("paso", paso, nullptr);
+    v.setProperty ("tipo", tipoManual, nullptr);
     v.setProperty ("nombre", nombreManual, nullptr);
     // La sentencia viaja con el proyecto.
     v.setProperty ("sentActiva", sentencia.activa, nullptr);
@@ -274,6 +282,7 @@ void TestigoProcessor::setStateInformation (const void* datos, int tam)
 
     posicion = (int) v.getProperty ("posicion", (int) bus::posPista);
     paso = (int) v.getProperty ("paso", 1);
+    tipoManual = (int) v.getProperty ("tipo", -1);
     nombreManual = v.getProperty ("nombre").toString();
 
     bus::DatosSentencia s;

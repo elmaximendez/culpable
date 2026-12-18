@@ -39,7 +39,14 @@ public:
     void setStateInformation (const void*, int) override;
 
     // Hilo de mensajes
-    void marcar();                 // "¡Alto!": analiza los últimos 2 s
+    void empezarAnalisis();
+    void terminarAnalisis();
+    void alternarAnalisis() { analizando() ? terminarAnalisis() : empezarAnalisis(); }
+    bool analizando() const { return escuchando; }
+    double segundosAnalizados() const { return inter.expediente().segundos(); }
+    /** Lee los cuadros nuevos de la Comisaría (lo llama el timer; público para el banco de pruebas). */
+    void recogerCuadros();
+    void marcar();                 // análisis rápido de los últimos 2 s (banco de pruebas)
     const Veredicto& veredicto() const { return ultimo; }
     int numeroEvidencia() const { return evidencia; }
     std::vector<float> escena() const; // forma de onda congelada (picos)
@@ -61,6 +68,7 @@ public:
 
 private:
     void timerCallback() override;
+    void juzgarAhora();
 
     std::shared_ptr<bus::Comisaria> comisaria;
     int lugar = -1;
@@ -78,6 +86,13 @@ private:
     int64_t cubetaActual = std::numeric_limits<int64_t>::min();
     float picoActual = 0.0f;
     std::vector<float> escenaCongelada;
+
+    Interrogatorio inter;
+    std::atomic<int64_t> inicioTramo { std::numeric_limits<int64_t>::min() };
+    int64_t muestraEsperada = std::numeric_limits<int64_t>::min();
+    bool escuchando = false;
+    int ticksSinJuzgar = 0;
+    int cuadrosNuevos = 0;
 
     Veredicto ultimo;
     int evidencia = 0;

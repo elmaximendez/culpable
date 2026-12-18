@@ -7,8 +7,6 @@
 namespace culpable
 {
 
-using Espectro = std::vector<std::complex<float>>;
-
 InfoSintoma infoSintoma (Sintoma s)
 {
     switch (s)
@@ -37,42 +35,11 @@ juce::String nombrePapel (Papel p)
     return {};
 }
 
-std::vector<double> Investigacion::estimarGanancias (const std::vector<std::vector<Espectro>>& pistas,
-                                                     const std::vector<Espectro>& master, int bin0, int bin1)
+std::vector<double> Investigacion::resolverGanancias (const std::vector<double>& A, const std::vector<double>& b, int n)
 {
-    const int n = (int) pistas.size();
     std::vector<double> g ((size_t) n, 1.0);
     if (n == 0)
         return g;
-
-    // A_ij = Re Σ X_i X_j*, b_i = Re Σ X_i M*
-    std::vector<double> A ((size_t) (n * n), 0.0), b ((size_t) n, 0.0);
-    for (size_t f = 0; f < master.size(); ++f)
-    {
-        if (master[f].empty())
-            continue;
-        for (int k = bin0; k <= bin1; ++k)
-        {
-            const auto m = master[f][(size_t) k];
-            for (int i = 0; i < n; ++i)
-            {
-                if (pistas[(size_t) i][f].empty())
-                    continue;
-                const auto xi = pistas[(size_t) i][f][(size_t) k];
-                b[(size_t) i] += (double) (xi.real() * m.real() + xi.imag() * m.imag());
-                for (int j = i; j < n; ++j)
-                {
-                    if (pistas[(size_t) j][f].empty())
-                        continue;
-                    const auto xj = pistas[(size_t) j][f][(size_t) k];
-                    A[(size_t) (i * n + j)] += (double) (xi.real() * xj.real() + xi.imag() * xj.imag());
-                }
-            }
-        }
-    }
-    for (int i = 0; i < n; ++i)
-        for (int j = 0; j < i; ++j)
-            A[(size_t) (i * n + j)] = A[(size_t) (j * n + i)];
 
     double traza = 0;
     for (int i = 0; i < n; ++i)
@@ -145,34 +112,6 @@ std::vector<double> Investigacion::estimarGanancias (const std::vector<std::vect
     return g;
 }
 
-std::vector<double> Investigacion::proyectar (const std::vector<std::vector<Espectro>>& pistas,
-                                              const std::vector<Espectro>& master, const std::vector<double>& ganancias,
-                                              const std::vector<bool>& validos, int bin0, int bin1)
-{
-    std::vector<double> aporte (pistas.size(), 0.0);
-    double energia = 0;
-    for (size_t f = 0; f < master.size(); ++f)
-    {
-        if (master[f].empty() || ! validos[f])
-            continue;
-        for (int k = bin0; k <= bin1; ++k)
-        {
-            const auto m = master[f][(size_t) k];
-            energia += (double) std::norm (m);
-            for (size_t i = 0; i < pistas.size(); ++i)
-            {
-                if (pistas[i][f].empty())
-                    continue;
-                const auto x = pistas[i][f][(size_t) k];
-                aporte[i] += ganancias[i] * (double) (x.real() * m.real() + x.imag() * m.imag());
-            }
-        }
-    }
-    for (auto& a : aporte)
-        a = energia > 0 ? 100.0 * a / energia : 0.0;
-    return aporte;
-}
-
 namespace
 {
 juce::String rangoHz (float lo, float hi)
@@ -195,6 +134,176 @@ juce::String porcentajeTexto (float p)
 }
 } // namespace
 
+// ----------------------------------------------------------------------------
+void Expediente::acumular (int64_t indice, const Espectro& m, const std::array<Espectro, bus::kSlots>& sujetos, bool enVentana)
+{
+    if (m.empty())
+        return;
+    if (primerCuadro == std::numeric_limits<int64_t>::min())
+        primerCuadro = indice;
+    ultimoCuadro = std::max (ultimoCuadro, indice);
+
+    std::array<int, bus::kSlots> idx {};
+    int n = 0;
+    for (int i = 0; i < bus::kSlots; ++i)
+        if (! sujetos[(size_t) i].empty())
+            idx[(size_t) n++] = i;
+
+    // Faders: ecuaciones normales en banda ancha.
+    const int a0 = binDe (40, sr), a1 = binDe (std::min (16000.0, sr * 0.45), sr);
+    for (int k = a0; k <= a1; ++k)
+    {
+        const auto mk = m[(size_t) k];
+        for (int p = 0; p < n; ++p)
+        {
+            const int i = idx[(size_t) p];
+            const auto xi = sujetos[(size_t) i][(size_t) k];
+            b[(size_t) i] += (double) (xi.real() * mk.real() + xi.imag() * mk.imag());
+            for (int q = p; q < n; ++q)
+            {
+                const int j = idx[(size_t) q];
+                const auto xj = sujetos[(size_t) j][(size_t) k];
+                const double v = (double) (xi.real() * xj.real() + xi.imag() * xj.imag());
+                A[(size_t) (i * bus::kSlots + j)] += v;
+                if (i != j)
+                    A[(size_t) (j * bus::kSlots + i)] += v;
+            }
+        }
+    }
+    if (! enVentana)
+        return;
+
+    ++cuadrosMaster;
+    for (int p = 0; p < n; ++p)
+        ++presentes[(size_t) idx[(size_t) p]];
+
+    double total = 0;
+    for (int k = 0; k < bus::kBins; ++k)
+    {
+        const double pw = std::norm (m[(size_t) k]);
+        potencia[(size_t) k] += pw;
+        if (k >= a0 && k <= a1)
+            total += pw;
+    }
+    envolvente.push_back (aDb (total / std::max (1, a1 - a0 + 1)));
+
+    auto sumarBanda = [&] (Banda& banda, int b0, int b1)
+    {
+        ++banda.cuadros;
+        for (int k = b0; k <= b1; ++k)
+        {
+            const auto mk = m[(size_t) k];
+            const double am = std::abs (mk);
+            banda.master += (double) std::norm (mk);
+            for (int p = 0; p < n; ++p)
+            {
+                const int i = idx[(size_t) p];
+                const auto x = sujetos[(size_t) i][(size_t) k];
+                banda.cruce[(size_t) i] += (double) (x.real() * mk.real() + x.imag() * mk.imag());
+                banda.energia[(size_t) i] += (double) std::norm (x);
+                banda.absCruce[(size_t) i] += (double) std::abs (x) * am;
+            }
+        }
+    };
+
+    for (int s = 0; s < kBandas; ++s)
+    {
+        const auto info = infoSintoma ((Sintoma) s);
+        sumarBanda (bandas[(size_t) s], binDe (info.loHz, sr), binDe (std::min ((double) info.hiHz, sr * 0.45), sr));
+    }
+
+    // "Tapa la voz": sólo cuenta cuando la voz canta (energía de la voz en su banda).
+    const auto info = infoSintoma (Sintoma::tapaLaVoz);
+    const int v0 = binDe (info.loHz, sr), v1 = binDe (info.hiHz, sr);
+    for (int i = 0; i < bus::kSlots; ++i)
+    {
+        if (metas[(size_t) i].rol != bus::rolVictima || sujetos[(size_t) i].empty())
+            continue;
+        double e = 0;
+        for (int k = v0; k <= v1; ++k)
+            e += std::norm (sujetos[(size_t) i][(size_t) k]);
+        maxVoz = std::max (maxVoz, e);
+        if (e > maxVoz * 0.01 && e > 0)
+            sumarBanda (vozCantando, v0, v1);
+        break;
+    }
+}
+
+// ----------------------------------------------------------------------------
+void Interrogatorio::empezar (bus::Comisaria& c, int lugarDetective)
+{
+    x = {};
+    lugarDet = lugarDetective;
+    const auto meta = c.leerMeta (lugarDet);
+    x.sr = meta.sampleRate > 0 ? meta.sampleRate : 48000.0;
+    const auto k = c.ultimoCuadro (lugarDet);
+    siguiente = k == std::numeric_limits<int64_t>::min() ? k : k + 1;
+}
+
+int Interrogatorio::recoger (bus::Comisaria& c, int64_t inicioTramo)
+{
+    if (! c.ok() || lugarDet < 0)
+        return 0;
+    const int64_t K = c.ultimoCuadro (lugarDet);
+    if (K == std::numeric_limits<int64_t>::min())
+        return 0;
+    constexpr auto nada = std::numeric_limits<int64_t>::min();
+    if (inicioTramo != nada && inicioTramo <= K && (siguiente == nada || K + 1 < siguiente || inicioTramo > siguiente))
+        siguiente = inicioTramo; // el DAW saltó (para atrás o para adelante): seguir desde donde empezó a sonar
+    else if (siguiente == nada || K + 1 < siguiente)
+        siguiente = K;
+    if (K - siguiente >= bus::kFrames - 8)
+    {
+        // Nos quedamos atrás: el anillo ya pisó esos cuadros.
+        const int64_t nuevo = K - (bus::kFrames - 16);
+        x.cuadrosPerdidos += (int) (nuevo - siguiente);
+        siguiente = nuevo;
+    }
+
+    const auto metaDet = c.leerMeta (lugarDet);
+    if (metaDet.sampleRate > 0)
+        x.sr = metaDet.sampleRate;
+
+    std::array<bool, bus::kSlots> leer {};
+    for (int i = 0; i < bus::kSlots; ++i)
+    {
+        if (i == lugarDet)
+            continue;
+        auto m = c.leerMeta (i);
+        if (m.vivo && (m.rol == bus::rolTestigo || m.rol == bus::rolVictima))
+        {
+            x.metas[(size_t) i] = m;
+            leer[(size_t) i] = true;
+        }
+    }
+
+    std::vector<float> re ((size_t) bus::kBins), im ((size_t) bus::kBins);
+    auto leerCuadro = [&] (int lugar, int64_t idx) -> Espectro
+    {
+        if (! c.leerCuadro (lugar, idx, re.data(), im.data()))
+            return {};
+        Espectro e ((size_t) bus::kBins);
+        for (int k = 0; k < bus::kBins; ++k)
+            e[(size_t) k] = { re[(size_t) k], im[(size_t) k] };
+        return e;
+    };
+
+    int sumados = 0;
+    std::array<Espectro, bus::kSlots> sujetos;
+    for (; siguiente <= K; ++siguiente)
+    {
+        const auto master = leerCuadro (lugarDet, siguiente);
+        if (master.empty())
+            continue;
+        for (int i = 0; i < bus::kSlots; ++i)
+            sujetos[(size_t) i] = leer[(size_t) i] ? leerCuadro (i, siguiente) : Espectro {};
+        x.acumular (siguiente, master, sujetos, true);
+        ++sumados;
+    }
+    return sumados;
+}
+
+// ----------------------------------------------------------------------------
 Veredicto Investigacion::investigar (bus::Comisaria& c, int lugarDet, Sintoma pedido, const CodigoPenal& codigo, double segundos)
 {
     Veredicto v;
@@ -204,24 +313,36 @@ Veredicto Investigacion::investigar (bus::Comisaria& c, int lugarDet, Sintoma pe
         return v;
     }
 
+    Expediente x;
     const auto metaDet = c.leerMeta (lugarDet);
-    const double sr = metaDet.sampleRate > 0 ? metaDet.sampleRate : 48000.0;
-    v.sampleRate = sr;
+    x.sr = metaDet.sampleRate > 0 ? metaDet.sampleRate : 48000.0;
 
     const int64_t K = c.ultimoCuadro (lugarDet);
     if (K == std::numeric_limits<int64_t>::min())
     {
-        v.error = T ("Todavía no escuché nada en el master. Dale play y volvé a marcar.");
+        v.error = T ("Todavía no escuché nada en el master. Dale play y volvé a probar.");
         return v;
     }
-    v.posFin = K * bus::kSalto;
 
-    const int totalCuadros = bus::kFrames - 8;               // para estimar faders
-    const int cuadrosVentana = juce::jlimit (2, totalCuadros, (int) std::lround (segundos * sr / bus::kSalto));
+    const int totalCuadros = bus::kFrames - 8; // para estimar faders
+    const int cuadrosVentana = juce::jlimit (2, totalCuadros, (int) std::lround (segundos * x.sr / bus::kSalto));
 
-    auto leer = [&] (int lugar, int64_t idx) -> Espectro
+    std::array<bool, bus::kSlots> leer {};
+    for (int i = 0; i < bus::kSlots; ++i)
     {
-        std::vector<float> re ((size_t) bus::kBins), im ((size_t) bus::kBins);
+        if (i == lugarDet)
+            continue;
+        auto m = c.leerMeta (i);
+        if (m.vivo && (m.rol == bus::rolTestigo || m.rol == bus::rolVictima))
+        {
+            x.metas[(size_t) i] = m;
+            leer[(size_t) i] = true;
+        }
+    }
+
+    std::vector<float> re ((size_t) bus::kBins), im ((size_t) bus::kBins);
+    auto leerCuadro = [&] (int lugar, int64_t idx) -> Espectro
+    {
         if (! c.leerCuadro (lugar, idx, re.data(), im.data()))
             return {};
         Espectro e ((size_t) bus::kBins);
@@ -230,94 +351,113 @@ Veredicto Investigacion::investigar (bus::Comisaria& c, int lugarDet, Sintoma pe
         return e;
     };
 
-    std::vector<Espectro> master ((size_t) totalCuadros);
+    std::array<Espectro, bus::kSlots> sujetos;
     for (int f = 0; f < totalCuadros; ++f)
-        master[(size_t) f] = leer (lugarDet, K - totalCuadros + 1 + f);
+    {
+        const int64_t idx = K - totalCuadros + 1 + f;
+        const auto master = leerCuadro (lugarDet, idx);
+        if (master.empty())
+            continue;
+        for (int i = 0; i < bus::kSlots; ++i)
+            sujetos[(size_t) i] = leer[(size_t) i] ? leerCuadro (i, idx) : Espectro {};
+        x.acumular (idx, master, sujetos, f >= totalCuadros - cuadrosVentana);
+    }
 
-    int cuadrosMaster = 0;
-    for (int f = totalCuadros - cuadrosVentana; f < totalCuadros; ++f)
-        if (! master[(size_t) f].empty())
-            ++cuadrosMaster;
-    if (cuadrosMaster < cuadrosVentana / 2)
+    if (x.cuadrosMaster < cuadrosVentana / 2)
     {
         v.error = T ("El master no sonó lo suficiente en los últimos segundos.");
         return v;
     }
+    v = juzgar (x, pedido, codigo);
+    v.posFin = K * bus::kSalto;
+    return v;
+}
 
-    // Testigos y Víctima que estaban sonando (los testigos de la cadena de la voz no
-    // cuentan: su audio ya llega al master a través de la Víctima).
-    std::vector<int> lugares;
-    std::vector<bus::Meta> metas;
-    std::vector<std::vector<Espectro>> pistas;
-    int lugarVictima = -1;
-    for (int i = 0; i < bus::kSlots; ++i)
+Veredicto Investigacion::juzgar (const Expediente& x, Sintoma pedido, const CodigoPenal& codigo)
+{
+    Veredicto v;
+    const double sr = x.sr;
+    v.sampleRate = sr;
+    v.posFin = x.ultimoCuadro == std::numeric_limits<int64_t>::min() ? 0 : x.ultimoCuadro * bus::kSalto;
+    v.segundosEscuchados = x.segundos();
+
+    if (x.cuadrosMaster < 2)
     {
-        if (i == lugarDet)
-            continue;
-        auto m = c.leerMeta (i);
-        if (! m.vivo || (m.rol != bus::rolTestigo && m.rol != bus::rolVictima))
-            continue;
-        if (m.rol == bus::rolTestigo && m.posicion == bus::posCadenaVoz)
-            continue;
-
-        std::vector<Espectro> p ((size_t) totalCuadros);
-        int presentes = 0;
-        for (int f = 0; f < totalCuadros; ++f)
-        {
-            if (master[(size_t) f].empty())
-                continue;
-            p[(size_t) f] = leer (i, K - totalCuadros + 1 + f);
-            if (! p[(size_t) f].empty())
-                ++presentes;
-        }
-        if (presentes < totalCuadros / 4)
-            continue;
-
-        if (m.rol == bus::rolVictima)
-            lugarVictima = (int) lugares.size();
-        lugares.push_back (i);
-        metas.push_back (m);
-        pistas.push_back (std::move (p));
-    }
-
-    if (pistas.empty())
-    {
-        v.error = T ("No hay testigos. Poné un Testigo último en cada pista (y en los retornos de reverb y delay).");
+        v.error = T ("Todavía no escuché nada en el master. Dale play.");
         return v;
     }
 
-    // Faders estimados con todo el anillo (≈4 s), banda ancha.
-    const int bAncho0 = binDe (40, sr), bAncho1 = binDe (std::min (16000.0, sr * 0.45), sr);
-    const auto ganancias = estimarGanancias (pistas, master, bAncho0, bAncho1);
+    // Quiénes declaran. Los Testigos de la cadena de la voz no cuentan (su audio llega
+    // al master por la Víctima); tampoco las pistas que ya entran por un bus de su tipo.
+    std::array<bool, bus::cantidadTipos> hayBus {};
+    for (int i = 0; i < bus::kSlots; ++i)
+    {
+        const auto& m = x.metas[(size_t) i];
+        if (m.rol == bus::rolTestigo && m.posicion == bus::posBus && m.tipo > bus::tipoOtro && m.tipo < bus::cantidadTipos
+            && x.presentes[(size_t) i] >= x.cuadrosMaster / 4)
+            hayBus[(size_t) m.tipo] = true;
+    }
 
-    // Ventana de análisis: los últimos "segundos".
-    std::vector<bool> validos ((size_t) totalCuadros, false);
-    for (int f = totalCuadros - cuadrosVentana; f < totalCuadros; ++f)
-        validos[(size_t) f] = ! master[(size_t) f].empty();
+    std::vector<int> lugares;
+    int victima = -1;
+    for (int i = 0; i < bus::kSlots; ++i)
+    {
+        const auto& m = x.metas[(size_t) i];
+        if (m.rol != bus::rolTestigo && m.rol != bus::rolVictima)
+            continue;
+        if (x.presentes[(size_t) i] < x.cuadrosMaster / 4)
+            continue;
+        if (m.rol == bus::rolTestigo && m.posicion == bus::posCadenaVoz)
+            continue;
+        if (m.rol == bus::rolTestigo && m.posicion == bus::posPista && m.tipo > bus::tipoOtro && m.tipo < bus::cantidadTipos
+            && hayBus[(size_t) m.tipo])
+        {
+            v.dentroDeBus.add (m.nombre);
+            continue;
+        }
+        if (m.rol == bus::rolVictima)
+            victima = i;
+        lugares.push_back (i);
+    }
+
+    if (lugares.empty())
+    {
+        v.error = T ("No hay testigos. Poné un Testigo último en cada pista o en cada bus (y en los retornos de reverb y delay).");
+        return v;
+    }
+
+    // Faders estimados con todo lo escuchado.
+    const int n = (int) lugares.size();
+    std::vector<double> A ((size_t) (n * n)), b ((size_t) n);
+    for (int p = 0; p < n; ++p)
+    {
+        b[(size_t) p] = x.b[(size_t) lugares[(size_t) p]];
+        for (int q = 0; q < n; ++q)
+            A[(size_t) (p * n + q)] = x.A[(size_t) (lugares[(size_t) p] * bus::kSlots + lugares[(size_t) q])];
+    }
+    const auto ganancias = resolverGanancias (A, b, n);
+
+    const int bAncho0 = binDe (40, sr), bAncho1 = binDe (std::min (16000.0, sr * 0.45), sr);
+    auto densidad = [&] (float lo, float hi)
+    {
+        double e = 0;
+        for (int k = binDe (lo, sr); k <= binDe (hi, sr); ++k)
+            e += x.potencia[(size_t) k];
+        return aDb (e) - 10.0f * std::log10 (std::max (0.1f, std::log2 (hi / lo)));
+    };
 
     // Síntoma automático: la banda que más se pasa de la pendiente esperada.
     Sintoma sintoma = pedido;
     if (sintoma == Sintoma::automatico)
     {
-        auto densidad = [&] (float lo, float hi)
-        {
-            double e = 0;
-            const int b0 = binDe (lo, sr), b1 = binDe (hi, sr);
-            for (size_t f = 0; f < master.size(); ++f)
-                if (validos[f])
-                    for (int k = b0; k <= b1; ++k)
-                        e += std::norm (master[f][(size_t) k]);
-            return aDb (e) - 10.0f * std::log10 (std::max (0.1f, std::log2 (hi / lo)));
-        };
-        // Línea de referencia: pendiente del género, ajustada al nivel de la mezcla.
         double suma = 0;
-        int n = 0;
+        int cuantas = 0;
         for (float oct = 62.5f; oct <= 8000.0f; oct *= 2.0f)
         {
             suma += densidad (oct / 1.414f, oct * 1.414f) - codigo.pendienteDbOct * std::log2 (oct / 1000.0f);
-            ++n;
+            ++cuantas;
         }
-        const double base = suma / n;
+        const double base = suma / cuantas;
         float peor = -1000.0f;
         for (auto s : { Sintoma::barro, Sintoma::chillido, Sintoma::sibilancia, Sintoma::retumbe })
         {
@@ -335,94 +475,48 @@ Veredicto Investigacion::investigar (bus::Comisaria& c, int lugarDet, Sintoma pe
     }
     v.sintoma = sintoma;
     v.info = infoSintoma (sintoma);
-    const int b0 = binDe (v.info.loHz, sr), b1 = binDe (std::min ((double) v.info.hiHz, sr * 0.45), sr);
 
-    // "Tapa la voz": sólo los cuadros donde la voz canta.
     if (sintoma == Sintoma::tapaLaVoz)
     {
-        if (lugarVictima < 0)
+        if (victima < 0)
         {
             v.error = T ("Para \"Tapa la voz\" necesito la Víctima en la voz principal.");
             return v;
         }
-        std::vector<double> energiaVoz ((size_t) totalCuadros, 0.0);
-        double maxVoz = 0;
-        for (int f = 0; f < totalCuadros; ++f)
+        if (x.vozCantando.cuadros == 0)
         {
-            if (! validos[(size_t) f] || pistas[(size_t) lugarVictima][(size_t) f].empty())
-                continue;
-            for (int k = b0; k <= b1; ++k)
-                energiaVoz[(size_t) f] += std::norm (pistas[(size_t) lugarVictima][(size_t) f][(size_t) k]);
-            maxVoz = std::max (maxVoz, energiaVoz[(size_t) f]);
-        }
-        int quedan = 0;
-        for (int f = 0; f < totalCuadros; ++f)
-        {
-            validos[(size_t) f] = validos[(size_t) f] && energiaVoz[(size_t) f] > maxVoz * 0.01;
-            quedan += validos[(size_t) f] ? 1 : 0;
-        }
-        if (quedan == 0)
-        {
-            v.error = T ("La voz no cantó en los últimos segundos.");
+            v.error = T ("La voz no cantó mientras escuchaba.");
             return v;
         }
     }
-
-    const auto aportes = proyectar (pistas, master, ganancias, validos, b0, b1);
-
-    double energiaMaster = 0;
-    for (size_t f = 0; f < master.size(); ++f)
-        if (validos[f])
-            for (int k = b0; k <= b1; ++k)
-                energiaMaster += std::norm (master[f][(size_t) k]);
+    const auto& banda = sintoma == Sintoma::tapaLaVoz ? x.vozCantando : x.bandas[(size_t) sintoma];
+    const double energiaMaster = banda.master;
 
     {
-        std::vector<double> prom ((size_t) bus::kBins, 0.0);
         double total = 0;
-        int nv = 0;
-        for (size_t f = 0; f < master.size(); ++f)
-        {
-            if (! validos[f])
-                continue;
-            ++nv;
-            for (int k = 0; k < bus::kBins; ++k)
-            {
-                const double pw = std::norm (master[f][(size_t) k]);
-                prom[(size_t) k] += pw;
-                if (k >= bAncho0 && k <= bAncho1)
-                    total += pw;
-            }
-        }
         v.espectroDb.resize ((size_t) bus::kBins);
         for (int k = 0; k < bus::kBins; ++k)
-            v.espectroDb[(size_t) k] = aDb (prom[(size_t) k] / std::max (1, nv));
+        {
+            v.espectroDb[(size_t) k] = aDb (x.potencia[(size_t) k] / std::max (1, x.cuadrosMaster));
+            if (k >= bAncho0 && k <= bAncho1)
+                total += x.potencia[(size_t) k];
+        }
         v.fraccionBanda = total > 0 ? (float) (energiaMaster / total) : 0.0f;
     }
 
-    for (size_t i = 0; i < pistas.size(); ++i)
+    for (int p = 0; p < n; ++p)
     {
+        const int i = lugares[(size_t) p];
+        const double g = ganancias[(size_t) p];
         Sospechoso s;
-        s.lugar = lugares[i];
-        s.meta = metas[i];
-        s.ganancia = (float) ganancias[i];
-        s.porcentaje = (float) aportes[i];
-
-        double e = 0, cruce = 0, em = 0;
-        for (size_t f = 0; f < master.size(); ++f)
-        {
-            if (! validos[f] || pistas[i][f].empty())
-                continue;
-            for (int k = b0; k <= b1; ++k)
-            {
-                const double a = std::abs (pistas[i][f][(size_t) k]) * ganancias[i];
-                const double m = std::abs (master[f][(size_t) k]);
-                e += a * a;
-                cruce += a * m;
-                em += m * m;
-            }
-        }
+        s.lugar = i;
+        s.meta = x.metas[(size_t) i];
+        s.ganancia = (float) g;
+        s.porcentaje = energiaMaster > 0 ? (float) (100.0 * g * banda.cruce[(size_t) i] / energiaMaster) : 0.0f;
+        const double e = g * g * banda.energia[(size_t) i];
+        const double cruce = g * banda.absCruce[(size_t) i];
         s.energiaRelDb = aDb (e) - aDb (energiaMaster);
-        s.coincidencia = (e > 0 && em > 0) ? (float) (cruce / std::sqrt (e * em)) : 0.0f;
+        s.coincidencia = (e > 0 && energiaMaster > 0) ? (float) (cruce / std::sqrt (e * energiaMaster)) : 0.0f;
         v.sospechosos.push_back (s);
     }
 
@@ -491,10 +585,7 @@ Veredicto Investigacion::investigar (bus::Comisaria& c, int lugarDet, Sintoma pe
     }
     v.sinTestigo = 100.0f - suma;
 
-    int usados = 0;
-    for (auto x : validos)
-        usados += x ? 1 : 0;
-    v.cuadrosUsados = usados;
+    v.cuadrosUsados = banda.cuadros;
 
     // Informe a máquina
     juce::String t;
@@ -510,6 +601,8 @@ Veredicto Investigacion::investigar (bus::Comisaria& c, int lugarDet, Sintoma pe
     if (std::abs (v.sinTestigo) >= 5.0f)
         t << T ("\nSin testigo: ") << porcentajeTexto (v.sinTestigo)
           << T (" (pistas sin Testigo, o procesos del master antes del Detective).");
+    if (! v.dentroDeBus.isEmpty())
+        t << T ("\nNo cuento aparte ") << v.dentroDeBus.joinIntoString (", ") << T (": ya entran por su bus.");
     v.informe = t;
     v.ok = true;
     return v;

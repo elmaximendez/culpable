@@ -19,6 +19,7 @@ TestigoEditor::TestigoEditor (TestigoProcessor& p) : AudioProcessorEditor (p), p
     addAndMakeVisible (nombre);
 
     posicion.addItem (T ("Pista (último en la cadena)"), 1);
+    posicion.addItem (T ("Bus o grupo (junta varias pistas)"), 3);
     posicion.addItem (T ("Retorno de reverb o delay"), 2);
     for (int i = 1; i <= 8; ++i)
         posicion.addItem (T ("Cadena de la voz: paso ") + juce::String (i), 10 + i);
@@ -27,10 +28,17 @@ TestigoEditor::TestigoEditor (TestigoProcessor& p) : AudioProcessorEditor (p), p
         const int id = posicion.getSelectedId();
         if (id == 1) proc.setPosicion (bus::posPista, 1);
         else if (id == 2) proc.setPosicion (bus::posRetorno, 1);
+        else if (id == 3) proc.setPosicion (bus::posBus, 1);
         else proc.setPosicion (bus::posCadenaVoz, id - 10);
     };
-    posicion.setTooltip (T ("En la cadena de la voz: el paso 1 va primero (la toma cruda); la Víctima va al final."));
+    posicion.setTooltip (T ("Dónde está este Testigo. En un bus (por ejemplo el de batería) no hace falta un Testigo en cada pista: "
+                            "el Detective acusa al bus entero. En la cadena de la voz, el paso 1 va primero y la Víctima al final."));
     addAndMakeVisible (posicion);
+
+    tipo.onChange = [this] { proc.setTipo (tipo.getSelectedId() == 1 ? -1 : tipo.getSelectedId() - 2); };
+    tipo.setTooltip (T ("Qué tiene adentro este canal. Si hay un bus de un tipo, las pistas de ese mismo tipo "
+                        "no se cuentan aparte (ya entran al master por el bus)."));
+    addAndMakeVisible (tipo);
 
     apelar.setClickingTogglesState (true);
     apelar.setTooltip (T ("Apelar: escuchar cómo estaba antes de la sentencia"));
@@ -41,7 +49,7 @@ TestigoEditor::TestigoEditor (TestigoProcessor& p) : AudioProcessorEditor (p), p
     addAndMakeVisible (anular);
 
     proc.addChangeListener (this);
-    setSize (340, 200);
+    setSize (340, 236);
     sincronizar();
     startTimerHz (20);
 }
@@ -55,8 +63,16 @@ TestigoEditor::~TestigoEditor()
 void TestigoEditor::sincronizar()
 {
     nombre.setText (proc.nombre(), juce::dontSendNotification);
-    const int id = proc.posicion == bus::posPista ? 1 : proc.posicion == bus::posRetorno ? 2 : 10 + proc.paso;
+    const int id = proc.posicion == bus::posPista ? 1 : proc.posicion == bus::posRetorno ? 2
+                 : proc.posicion == bus::posBus ? 3 : 10 + proc.paso;
     posicion.setSelectedId (id, juce::dontSendNotification);
+
+    tipo.clear (juce::dontSendNotification);
+    tipo.addItem (T ("Tipo: ") + bus::nombreTipoCanal (bus::adivinarTipoCanal (proc.nombre())) + T (" (por el nombre)"), 1);
+    for (int t = 0; t < bus::cantidadTipos; ++t)
+        tipo.addItem (T ("Tipo: ") + bus::nombreTipoCanal (t), t + 2);
+    tipo.setSelectedId (proc.tipoManual < 0 ? 1 : proc.tipoManual + 2, juce::dontSendNotification);
+    tipo.setVisible (proc.posicion != bus::posCadenaVoz);
     apelar.setVisible (proc.haySentencia());
     anular.setVisible (proc.haySentencia());
     apelar.setToggleState (proc.sentenciaSuspendida(), juce::dontSendNotification);
@@ -67,7 +83,7 @@ void TestigoEditor::paint (juce::Graphics& g)
 {
     g.fillAll (color::fondo);
     auto r = getLocalBounds().toFloat().reduced (10.0f);
-    dibujarTarjeta (g, r, 12.0f);
+    dibujarChasis (g, r, 14.0f);
 
     auto cab = r.reduced (16.0f, 12.0f).removeFromTop (14.0f);
     g.setColour (color::rojo);
@@ -75,15 +91,14 @@ void TestigoEditor::paint (juce::Graphics& g)
     cab.removeFromLeft (8.0f);
     g.setColour (color::gris);
     g.setFont (rotulo (10.0f));
-    g.drawText (T ("CULPABLE · TESTIGO"), cab, juce::Justification::centredLeft);
+    g.drawText (proc.posicion == bus::posBus ? T ("CULPABLE · TESTIGO DE BUS") : T ("CULPABLE · TESTIGO"), cab, juce::Justification::centredLeft);
     g.setColour (color::rojo);
     g.setFont (titulo (22.0f));
     g.drawText ("#" + juce::String (proc.numero()).paddedLeft ('0', 2), r.reduced (16.0f, 8.0f).removeFromTop (32.0f),
                 juce::Justification::topRight);
 
     // Medidor
-    g.setColour (color::hundido);
-    g.fillRoundedRectangle (medidor.toFloat(), 2.0f);
+    dibujarModulo (g, medidor.toFloat().expanded (3.0f), 5.0f);
     const float n = juce::jlimit (0.0f, 1.0f, (proc.nivelDb() + 60.0f) / 60.0f);
     g.setColour (n > 0.95f ? color::rojo : color::verde.withAlpha (0.85f));
     g.fillRoundedRectangle (medidor.toFloat().withWidth ((float) medidor.getWidth() * n), 2.0f);
@@ -105,7 +120,9 @@ void TestigoEditor::resized()
     nombre.setBounds (r.removeFromTop (26).withTrimmedRight (60).translated (-4, 0));
     r.removeFromTop (8);
     posicion.setBounds (r.removeFromTop (28));
-    r.removeFromTop (10);
+    r.removeFromTop (6);
+    tipo.setBounds (r.removeFromTop (28));
+    r.removeFromTop (12);
     medidor = r.removeFromTop (4);
     r.removeFromTop (10);
     auto abajo = r.removeFromTop (28);
