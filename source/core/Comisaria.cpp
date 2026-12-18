@@ -8,7 +8,7 @@ namespace culpable::bus
 namespace
 {
 constexpr uint32_t kMagia = 0x43554c50; // "CULP"
-constexpr uint32_t kVersion = 2;
+constexpr uint32_t kVersion = 3;
 
 juce::File archivoComisaria()
 {
@@ -390,6 +390,42 @@ void Comisaria::latidoVictima()
 bool Comisaria::victimaViva() const
 {
     return mem != nullptr && (ahoraMs() - mem->victimaLatidoMs.load()) < kVidaMs;
+}
+
+
+void Comisaria::dictarCodigo (int genero)
+{
+    if (mem == nullptr)
+        return;
+    escribirConSeq (mem->codigo.seq, [&] { mem->codigo.genero = genero; });
+    latidoCodigo();
+}
+
+void Comisaria::latidoCodigo()
+{
+    if (mem != nullptr)
+        mem->codigo.latidoMs.store (ahoraMs());
+}
+
+int Comisaria::leerCodigo (uint32_t& seqVista, bool& cambio) const
+{
+    cambio = false;
+    if (mem == nullptr)
+        return 0;
+    int g = 0;
+    uint32_t leida = 0;
+    if (leerConSeq (mem->codigo.seq, [&] { g = mem->codigo.genero; }, &leida))
+    {
+        cambio = leida != seqVista;
+        seqVista = leida;
+    }
+    return g;
+}
+
+bool Comisaria::hayCodigoDictado() const
+{
+    return mem != nullptr && mem->codigo.seq.load() != 0
+        && (ahoraMs() - mem->codigo.latidoMs.load()) < kVidaMs;
 }
 
 } // namespace culpable::bus

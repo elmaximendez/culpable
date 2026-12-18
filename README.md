@@ -18,7 +18,7 @@ Esta es la **v1**: sin ARA, con foco en **sibilancia y aspereza** de la voz. El 
 
 1. Poné un **Testigo** último en cada pista y en los retornos de efectos. En la plaquita elegí la posición ("Pista", "Retorno de reverb o delay" o "Cadena de la voz: paso N").
 2. Para la **cadena de custodia**, poné un Testigo **primero** en la cadena de la voz ("paso 1") y la **Víctima** al final. Si querés saber qué plugin rompió las eses, sumá Testigos entre plugin y plugin (paso 2, 3...).
-3. En la Víctima pegá la letra, elegí el género (código penal) y apretá **Abrir el caso**. Reproducí la toma entera. Al parar, se abre el expediente.
+3. En la Víctima pegá la letra, elegí el género (código penal) y apretá **Abrir el caso**. Si hay un Detective en el master, el código penal se elige ahí y todas las Víctimas de la sesión lo siguen solas (en la Víctima el selector queda bloqueado mientras el Detective esté cargado). Reproducí la toma entera. Al parar, se abre el expediente.
 4. En la **Sala de evidencias** cada ese es una bolsa con su fader. Ordenalas por peligro, escuchalas solas o en contexto (con el transporte parado), seleccioná varias (clic, Shift+clic, Cmd/Ctrl+clic) y bajalas juntas.
 5. **Sentencia sugerida** pone cada fader según el género sin pasar la constitución. **Ejecutar sentencia** la aplica. **Apelar** compara antes y después al mismo volumen; **Deshacer** vuelve atrás.
 6. En el master, el **Detective** te dice quién tiene la culpa de cada síntoma (barro, chillido, sibilancia, retumbe, tapa la voz) y, con **Ejecutar sentencia**, aplica el arreglo en el Testigo de cada culpable (por ejemplo, un recorte cortito en el hi-hat sólo cuando cae sobre una ese).

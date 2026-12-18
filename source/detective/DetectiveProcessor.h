@@ -60,7 +60,7 @@ public:
     void deshacer();
 
     int sintoma = -1; // Sintoma::automatico
-    int genero = 0;
+    int genero = 0; // código penal: se dicta a todas las Víctimas de la sesión
     bool sobrio = false;
 
     static constexpr int kCubeta = 256;
@@ -72,6 +72,7 @@ private:
 
     std::shared_ptr<bus::Comisaria> comisaria;
     int lugar = -1;
+    int generoDictado = -1;
     Cuadrador cuadrador;
     std::vector<float> mono;
     double sr = 48000.0;

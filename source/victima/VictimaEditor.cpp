@@ -205,6 +205,16 @@ void VictimaEditor::sincronizar()
     }
     estadoVisto = est;
 
+    // El código penal lo dicta el Detective del master cuando está en la sesión.
+    if (genero.getSelectedId() != proc.genero + 1)
+    {
+        genero.setSelectedId (proc.genero + 1, juce::dontSendNotification);
+        linea.repaint();
+    }
+    genero.setEnabled (! proc.codigoDelDetective());
+    genero.setTooltip (proc.codigoDelDetective() ? T ("Lo dicta el Detective del master: cambialo ahí y cambia en todas las pistas")
+                                                 : T ("Cuánta sibilancia se tolera según el género"));
+
     switch (est)
     {
         case E::sinCaso:      botonAbrir.setButtonText ("Abrir el caso"); break;

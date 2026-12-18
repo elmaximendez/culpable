@@ -481,6 +481,7 @@ void VictimaProcessor::timerCallback()
     }
 
     revisarSentenciaEq();
+    revisarCodigoPenal();
     if (medidor.recoger() && ++contadorDinamica % 10 == 0) // cada ~0,5 s mientras suena
     {
         informeDinamica = medidor.informe (codigo());
@@ -516,6 +517,23 @@ void VictimaProcessor::timerCallback()
         alteradaAvisada = alterada.load();
         sendChangeMessage();
     }
+}
+
+void VictimaProcessor::revisarCodigoPenal()
+{
+    if (! comisaria->ok())
+        return;
+    bool cambio = false;
+    const int g = comisaria->leerCodigo (seqCodigoVista, cambio);
+    const bool dictado = comisaria->hayCodigoDictado();
+    if (dictado != codigoDictado)
+    {
+        codigoDictado = dictado;
+        sendChangeMessage();
+    }
+    // Con un Detective en el master, la Víctima sigue su código penal.
+    if (dictado && juce::jlimit (0, 5, g) != genero)
+        cambiarGenero (g);
 }
 
 void VictimaProcessor::revisarSentenciaEq()

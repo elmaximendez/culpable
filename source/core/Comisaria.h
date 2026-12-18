@@ -167,6 +167,14 @@ struct SentenciaEq
     int32_t reservado;
 };
 
+/** El código penal (género) que dicta el Detective del master para todas las instancias. */
+struct CodigoComun
+{
+    std::atomic<uint32_t> seq;
+    int32_t genero;
+    std::atomic<int64_t> latidoMs; // el Detective está vivo mientras late
+};
+
 struct Memoria
 {
     uint32_t magia, version;
@@ -176,6 +184,7 @@ struct Memoria
     Tabla eses;   // dónde están las eses de la voz (las publica la Víctima)
     Tabla frases; // dónde canta la voz
     SentenciaEq eqVictima;
+    CodigoComun codigo;
     Lugar lugares[kSlots];
 };
 
@@ -234,6 +243,13 @@ public:
     eq::Propuesta leerEq (uint32_t& seqVista, bool& cambio) const;
     void suspenderEq (bool suspendida);
     bool eqSuspendida() const;
+
+    /** El Detective dicta el código penal para todas las instancias y late para avisar que sigue ahí. */
+    void dictarCodigo (int genero);
+    void latidoCodigo();
+    /** Devuelve el género dictado; cambio = true si es nuevo desde seqVista. */
+    int leerCodigo (uint32_t& seqVista, bool& cambio) const;
+    bool hayCodigoDictado() const;
 
     void latidoVictima();
     bool victimaViva() const;
