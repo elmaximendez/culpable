@@ -51,7 +51,7 @@ std::pair<float, float> zonaFoco (int f)
 
 juce::String nombreCaracter (int c)
 {
-    static const char* n[] = { "Cinta", "Válvula", "Transistor" };
+    static const char* n[] = { "Cinta", "Válvula", "Transistor", "Excitador" };
     return T (n[juce::jlimit (0, (int) cantidadCaracteres - 1, c)]);
 }
 
@@ -61,6 +61,7 @@ juce::String caracterCaracter (int c)
     {
         case valvula:    return T ("asimétrica, suma armónicos pares: calor y cuerpo");
         case transistor: return T ("más dura, impares: presencia y filo");
+        case excitador:  return T ("satura sólo los agudos y los suma: brillo e inteligibilidad sin subir el EQ");
         default: break;
     }
     return T ("suave y simétrica, redondea los agudos como una cinta");
@@ -68,7 +69,7 @@ juce::String caracterCaracter (int c)
 
 juce::String nombreModelo (int m)
 {
-    static const char* n[] = { "FET", "Óptico", "VCA", "Válvula" };
+    static const char* n[] = { "FET", "Óptico", "VCA", "Válvula", "Diodo", "Óptico val." };
     return T (n[juce::jlimit (0, (int) cantidadModelos - 1, m)]);
 }
 
@@ -79,6 +80,8 @@ juce::String caracterModelo (int m)
         case optico: return T ("lento y suave; suelta más despacio cuanto más comprimió");
         case fet:    return T ("rapidísimo y con mordida; con el ratio al máximo, \"todos los botones\"");
         case valvulaMu: return T ("ratio variable: cuanto más fuerte llega, más aprieta; pega todo");
+        case diodo:     return T ("puente de diodos: codo blando, ataque medio y color que crece con la compresión");
+        case opticoValvula: return T ("óptico con válvula: suelta en dos tiempos, rápido y después una cola larga; aplana suave");
         default: break;
     }
     return T ("limpio y preciso: hace lo que marcan las perillas");
@@ -290,6 +293,8 @@ float rodillaDe (int modelo)
         case optico:    return 12.0f;
         case fet:       return 3.0f;
         case valvulaMu: return 20.0f;
+        case diodo:     return 8.0f;
+        case opticoValvula: return 10.0f;
         default: break;
     }
     return 6.0f;
@@ -363,6 +368,8 @@ void Compresor::procesar (juce::AudioBuffer<float>& b, const Ajustes::Compresor&
     if (c.modelo == optico) ataque *= 2.0f;
     if (c.modelo == fet)    ataque *= todos ? 0.15f : 0.3f;
     if (c.modelo == valvulaMu) ataque *= 1.5f;
+    if (c.modelo == diodo) ataque = std::max (ataque, 2.0f); // nunca tan rápido como un FET
+    if (c.modelo == opticoValvula) ataque *= 2.5f;
     const float kA = coef (sr, ataque);
     const float mezcla = juce::jlimit (0.0f, 1.0f, c.mezcla / 100.0f);
     const float maquillaje = desdeDbAGanancia (c.gananciaDb);
@@ -372,15 +379,15 @@ void Compresor::procesar (juce::AudioBuffer<float>& b, const Ajustes::Compresor&
 
     for (int i = 0; i < n; ++i)
     {
-        float banda[kMax] {};
+        float enBanda[kMax] {};
         float pico = 0;
         for (int k = 0; k < ch; ++k)
         {
             const float x = b.getSample (k, i);
             if (conFoco)
             {
-                banda[k] = banPb[(size_t) k].procesar (pb, banPa[(size_t) k].procesar (pa, x));
-                pico = std::max (pico, std::abs (banda[k]));
+                enBanda[k] = banPb[(size_t) k].procesar (pb, banPa[(size_t) k].procesar (pa, x));
+                pico = std::max (pico, std::abs (enBanda[k]));
             }
             else
             {
@@ -390,7 +397,12 @@ void Compresor::procesar (juce::AudioBuffer<float>& b, const Ajustes::Compresor&
         const float nivel = 20.0f * std::log10 (pico + 1.0e-9f);
         const float objetivo = computar (nivel, c.umbralDb, c.ratio, rodilla, c.modelo);
         // Óptico: suelta más despacio cuanto más comprimió.
-        const float rel = c.modelo == optico ? relajo * (1.0f + std::abs (env) / 6.0f) : relajo;
+        // Óptico con válvula: dos tiempos. Suelta rápido lo grueso y la última parte con cola larga.
+        float rel = relajo;
+        if (c.modelo == optico)
+            rel = relajo * (1.0f + std::abs (env) / 6.0f);
+        else if (c.modelo == opticoValvula)
+            rel = env < -3.0f ? relajo * 0.6f : relajo * 4.0f;
         const float k = objetivo < env ? kA : coef (sr, rel);
         env = objetivo + (env - objetivo) * k;
         maxRed = std::max (maxRed, -env);
@@ -399,12 +411,24 @@ void Compresor::procesar (juce::AudioBuffer<float>& b, const Ajustes::Compresor&
         for (int q = 0; q < ch; ++q)
         {
             const float x = b.getSample (q, i);
-            float y = conFoco ? x + (g - 1.0f) * banda[q] : x * g;
+            float y = conFoco ? x + (g - 1.0f) * enBanda[q] : x * g;
             if (c.modelo == fet && env < -0.5f)
             {
                 // El FET colorea cuando aprieta; con "todos los botones", mucho más.
-                const float k = todos ? 2.2f : 1.3f;
-                y = std::tanh (k * y) / k;
+                const float kc = todos ? 2.2f : 1.3f;
+                y = std::tanh (kc * y) / kc;
+            }
+            else if (c.modelo == diodo && env < -0.5f)
+            {
+                // El puente de diodos suma pares cuando aprieta: más color cuanto más comprime.
+                const float a = 1.0f + 0.6f * std::min (1.0f, -env / 10.0f);
+                constexpr float sesgo = 0.2f;
+                const float tb = std::tanh (sesgo);
+                y = (std::tanh (a * y + sesgo) - tb) / (a * (1.0f - tb * tb));
+            }
+            else if (c.modelo == opticoValvula && env < -0.5f)
+            {
+                y = std::tanh (1.15f * y) / 1.15f; // la válvula de salida, apenas
             }
             y *= maquillaje;
             b.setSample (q, i, x + (y - x) * mezcla);
@@ -456,6 +480,14 @@ inline double kDrive (float drive) { return 1.0 + (double) drive * 0.5; }
 
 float curvaSaturacion (const Ajustes::Saturacion& s, float x)
 {
+    if (s.caracter == excitador)
+    {
+        // Lo que le pasa a una señal aguda (arriba de 3 kHz): se suma su versión saturada.
+        const double kE = 1.0 + 0.3 * s.drive;
+        const double y = x + s.drive / 10.0 * 0.25 * std::tanh (3.0 * kE * x) / 3.0;
+        const float m = s.mezcla / 100.0f;
+        return (x + ((float) y - x) * m) * desdeDbAGanancia (s.salidaDb);
+    }
     const double k = kDrive (s.drive);
     const double y = curva (s.caracter, k * x) / (k * pendienteEnCero (s.caracter));
     const float m = s.mezcla / 100.0f;
@@ -468,6 +500,7 @@ void Saturador::preparar (double s, int ch)
     canales = juce::jlimit (1, kMax, ch);
     rDc = (float) (1.0 - juce::MathConstants<double>::twoPi * 10.0 / sr);
     tonoArmado = 1000;
+    exArmado = false;
     reiniciar();
 }
 
@@ -487,6 +520,11 @@ void Saturador::procesar (juce::AudioBuffer<float>& b, const Ajustes::Saturacion
     }
     if (driveSuave < 0)
         driveSuave = s.drive;
+    if (s.caracter == excitador && ! exArmado)
+    {
+        exPa.pasaAltos (sr, 3000.0, 0.7);
+        exArmado = true;
+    }
     const int n = b.getNumSamples();
     const int ch = std::min (canales, b.getNumChannels());
     const float mezcla = juce::jlimit (0.0f, 1.0f, s.mezcla / 100.0f);
@@ -502,6 +540,27 @@ void Saturador::procesar (juce::AudioBuffer<float>& b, const Ajustes::Saturacion
         auto* d = b.getWritePointer (c);
         auto& e = est[(size_t) c];
         float drv = driveSuave;
+        if (s.caracter == excitador)
+        {
+            // Excitador: separa lo de arriba de 3 kHz, lo satura (con ADAA) y lo suma al original.
+            for (int i = 0; i < n; ++i)
+            {
+                drv += paso;
+                const double kE = 1.0 + 0.3 * drv;
+                const double cant = drv / 10.0 * 0.25;
+                const double u = 3.0 * kE * (double) e.ex.procesar (exPa, d[i]);
+                const double G = logCosh (u);
+                const double du = u - e.x1;
+                const double h = std::abs (du) > 1.0e-5 ? (G - e.g1) / du : std::tanh (0.5 * (u + e.x1));
+                e.x1 = u;
+                e.g1 = G;
+                float w = d[i] + (float) (cant * h / 3.0);
+                if (std::abs (s.tonoDb) > 0.01f)
+                    w = e.tono.procesar (tono, w);
+                d[i] = (d[i] + (w - d[i]) * mezcla) * salida;
+            }
+            continue;
+        }
         for (int i = 0; i < n; ++i)
         {
             drv += paso;

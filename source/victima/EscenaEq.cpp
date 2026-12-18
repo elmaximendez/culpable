@@ -15,6 +15,8 @@ juce::Colour acentoDe (int personalidad)
         case eq::grafico:  return juce::Colour (0xffe07b39);
         case eq::digital:  return juce::Colour (0xff5fb8d6);
         case eq::dinamico: return juce::Colour (0xffb58be6);
+        case eq::claseA:   return juce::Colour (0xff6fbf73);
+        case eq::aire:     return juce::Colour (0xffe6d28a);
         default: break;
     }
     return color::cinta;
@@ -250,6 +252,21 @@ EscenaEq::EscenaEq (VictimaProcessor& p) : proc (p)
                                                  nueva ("din_" + n + "_umbral", "Umbral"), nueva ("din_" + n + "_rango", "Rango", true) }, {} });
         }
         gs.push_back ({ T ("TIEMPOS"), { nueva ("din_ataque", "Ataque"), nueva ("din_relajo", "Relajo") }, {} });
+    }
+    {
+        auto& gs = grupos[eq::claseA];
+        gs.push_back ({ T ("PASA ALTOS"), { nueva ("ca_pa", "Hz") }, {} });
+        gs.push_back ({ T ("GRAVES"), { nueva ("ca_gr_hz", "Hz"), nueva ("ca_gr_db", "dB", true) }, {} });
+        gs.push_back ({ T ("MEDIOS"), { nueva ("ca_me_hz", "Hz"), nueva ("ca_me_db", "dB", true) }, {} });
+        gs.push_back ({ T ("AGUDOS 12K"), { nueva ("ca_ag_db", "dB", true) }, {} });
+        gs.push_back ({ T ("TRANSFORMADOR"), { nueva ("ca_hierro", "Hierro"), nueva ("ca_salida", "Salida", true) }, {} });
+    }
+    {
+        auto& gs = grupos[eq::aire];
+        gs.push_back ({ T ("BANDAS ANCHAS"), { nueva ("ai_sub", "Sub", true), nueva ("ai_40", "40", true), nueva ("ai_160", "160", true),
+                                                nueva ("ai_650", "650", true), nueva ("ai_2k5", "2,5k", true) }, {} });
+        gs.push_back ({ T ("AIRE"), { nueva ("ai_hz", "Hz"), nueva ("ai_db", "Aire") }, {} });
+        gs.push_back ({ T ("SALIDA"), { nueva ("ai_salida", "Salida", true) }, {} });
     }
     {
         auto& gs = grupos[vistaComp];
@@ -625,7 +642,9 @@ void EscenaEq::dibujarCurva (juce::Graphics& g, juce::Rectangle<float> r)
     const auto f = eq::armarFiltros (a, sr, esDinamico ? gd : nullptr);
     const float salida = a.personalidad == eq::consola ? a.con.salidaDb
                        : a.personalidad == eq::lampara ? a.lam.salidaDb
-                       : a.personalidad == eq::grafico ? a.gra.salidaDb : 0.0f;
+                       : a.personalidad == eq::grafico ? a.gra.salidaDb
+                       : a.personalidad == eq::claseA ? a.ca.salidaDb
+                       : a.personalidad == eq::aire ? a.ai.salidaDb : 0.0f;
     if (esDinamico)
     {
         // Hasta dónde puede llegar cada banda, punteado
@@ -682,12 +701,14 @@ void EscenaEq::dibujarCurva (juce::Graphics& g, juce::Rectangle<float> r)
         dibujarLeyenda (g, r, {}, mayus (eq::nombrePersonalidad (a.personalidad)) + T (" · ") + eq::caracterPersonalidad (a.personalidad), color::gris);
 
     // Cuánto calienta la saturación
-    const float drive = a.personalidad == eq::consola ? a.con.mordida : (a.personalidad == eq::lampara ? a.lam.calor : 0.0f);
+    const float drive = a.personalidad == eq::consola ? a.con.mordida
+                      : a.personalidad == eq::lampara ? a.lam.calor
+                      : a.personalidad == eq::claseA ? a.ca.hierro : 0.0f;
     if (a.encendido && drive > 0.05f)
     {
         g.setColour (col.withAlpha (0.9f));
         g.setFont (rotulo (9.0f));
-        g.drawText ((a.personalidad == eq::consola ? T ("MORDIDA ") : T ("CALOR ")) + juce::String (drive, 1).replaceCharacter ('.', ','),
+        g.drawText ((a.personalidad == eq::consola ? T ("MORDIDA ") : a.personalidad == eq::claseA ? T ("HIERRO ") : T ("CALOR ")) + juce::String (drive, 1).replaceCharacter ('.', ','),
                     r.withTrimmedBottom (r.getHeight() - 12.0f), juce::Justification::topRight, false);
     }
 }

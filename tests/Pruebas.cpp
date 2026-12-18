@@ -329,7 +329,7 @@ static void pruebaEcualizador()
 
 /** Nivel de salida (dB) de un seno de 1 kHz con amplitud dada, después de un proceso. */
 template <typename Fn>
-static float salidaDb (float amplitud, Fn&& procesar, int bloques = 200)
+static float salidaDb (float amplitud, Fn&& procesar, int bloques = 200, double hz = 1000.0)
 {
     juce::AudioBuffer<float> b (2, 512);
     double fase = 0, e = 0;
@@ -339,7 +339,7 @@ static float salidaDb (float amplitud, Fn&& procesar, int bloques = 200)
         for (int i = 0; i < 512; ++i)
         {
             const float x = amplitud * (float) std::sin (fase);
-            fase += juce::MathConstants<double>::twoPi * 1000.0 / 48000.0;
+            fase += juce::MathConstants<double>::twoPi * hz / 48000.0;
             b.setSample (0, i, x);
             b.setSample (1, i, x);
         }
@@ -386,6 +386,8 @@ static void pruebaCadena()
     }
     for (int car = 0; car < cadena::cantidadCaracteres; ++car)
     {
+        if (car == cadena::excitador)
+            continue; // se prueba aparte: sólo toca los agudos
         cadena::Saturador s;
         s.preparar (48000.0, 2);
         cadena::Ajustes::Saturacion a;
@@ -409,6 +411,51 @@ static void pruebaCadena()
         float pico = 0;
         salidaDb (0.9f, [&] (auto& b) { l.procesar (b, a); pico = std::max (pico, b.getMagnitude (0, b.getNumSamples())); });
         CHEQUEAR (pico <= desdeDbAGanancia (-3.0f) + 1.0e-4f, "limitador " + cadena::nombreTipoLimitador (tipo) + ": nunca pasa el techo (" + textoDb (aDb (pico * pico)) + ")");
+    }
+
+    {
+        // Excitador: los graves pasan igual, los agudos ganan brillo.
+        cadena::Saturador s;
+        s.preparar (48000.0, 2);
+        cadena::Ajustes::Saturacion a;
+        a.encendido = true;
+        a.caracter = cadena::excitador;
+        a.drive = 6;
+        const float graves = salidaDb (0.1f, [&] (auto& b) { s.procesar (b, a); }, 200, 200.0);
+        s.reiniciar();
+        const float agudos = salidaDb (0.1f, [&] (auto& b) { s.procesar (b, a); }, 200, 8000.0);
+        std::cout << "  Excitador: 200 Hz " << textoDb (graves + 20.0f) << ", 8 kHz " << textoDb (agudos + 20.0f) << "\n";
+        CHEQUEAR (std::abs (graves + 20.0f) < 0.3f && agudos + 20.0f > 1.5f, "Excitador: no toca los graves y suma brillo arriba");
+    }
+
+    // EQ Clase A: medios anchos en pasos, hierro que satura lo fuerte, pasa altos.
+    {
+        eq::Ajustes ca;
+        ca.personalidad = eq::claseA;
+        ca.ca.mediosPaso = 2; // 1,6 kHz
+        ca.ca.mediosDb = 6.0f;
+        const float en = medirSeno (ca, 1600.0f), media = medirSeno (ca, 800.0f);
+        std::cout << "  Clase A: +6 en 1,6k → " << textoDb (en) << " (una octava abajo: " << textoDb (media) << ")\n";
+        CHEQUEAR (std::abs (en - 6.0f) < 0.4f && media > 1.5f && media < 5.0f, "Clase A: medios anchos en el paso elegido");
+        ca.ca.mediosDb = 0;
+        ca.ca.pasaAltosPaso = 2; // 80 Hz
+        CHEQUEAR (medirSeno (ca, 30.0f) < -12.0f && std::abs (medirSeno (ca, 1000.0f)) < 0.2f, "Clase A: pasa altos");
+        ca.ca.pasaAltosPaso = 0;
+        ca.ca.hierro = 8.0f;
+        CHEQUEAR (std::abs (medirSeno (ca, 1000.0f, 0.003f)) < 0.1f && medirSeno (ca, 1000.0f, 0.9f) < -1.0f, "Clase A: el hierro sólo redondea lo fuerte");
+    }
+    // EQ Aire: estante muy ancho; a 20 kHz el aire ya se siente en 10 kHz.
+    {
+        eq::Ajustes ai;
+        ai.personalidad = eq::aire;
+        ai.ai.airePaso = 3; // 20 kHz
+        ai.ai.aireDb = 10.0f;
+        const float a10 = medirSeno (ai, 10000.0f), a1 = medirSeno (ai, 1000.0f);
+        std::cout << "  Aire +10 (20k): 1 kHz " << textoDb (a1) << ", 10 kHz " << textoDb (a10) << "\n";
+        CHEQUEAR (a10 > 2.0f && a1 < 1.0f, "Aire: el estante ancho sube arriba sin tocar los medios");
+        ai.ai.aireDb = 0;
+        ai.ai.db[2] = 4.0f; // 160 Hz
+        CHEQUEAR (std::abs (medirSeno (ai, 160.0f) - 4.0f) < 0.4f && medirSeno (ai, 80.0f) > 1.5f, "Aire: bandas anchas");
     }
 
     // EQ gráfico y digital
