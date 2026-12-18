@@ -6,9 +6,11 @@
 namespace culpable
 {
 
-/*  La escena del crimen dentro de la Víctima: el EQ con personalidades (Lámpara y
-    Consola, cada una con sus perillas), la curva que dibuja, la sentencia que cargó
-    el Detective y la dinámica de cada banda. */
+/*  La escena del crimen dentro de la Víctima: una solapa por proceso (EQ, Compresor,
+    Saturación, Limitador) en el orden de la cadena. Cada solapa tiene su luz de
+    encendido, y adentro se elige el modelo (en el EQ: Lámpara, Consola, Gráfico,
+    Digital o Dinámico), cada uno con sus perillas. Al costado, la dinámica por banda,
+    y arriba "Antes / Después" al mismo volumen y "Proponer cadena". */
 class EscenaEq : public juce::Component
 {
 public:
@@ -21,7 +23,10 @@ public:
     void tick();
     void sincronizar();
 
-    static constexpr int kAlto = 252;
+    void elegirSolapa (int modulo);
+    int solapaElegida() const { return elegida; }
+
+    static constexpr int kAlto = 292;
 
 private:
     class Perilla : public juce::Component
@@ -40,6 +45,19 @@ private:
         juce::AudioProcessorValueTreeState::SliderAttachment union_;
     };
 
+    /** Solapa de un proceso: número en la cadena, nombre y luz de encendido. */
+    class Solapa : public juce::Button
+    {
+    public:
+        Solapa (EscenaEq& e, int modulo);
+        void paintButton (juce::Graphics&, bool resaltado, bool apretado) override;
+        void mouseUp (const juce::MouseEvent&) override;
+        int modulo;
+
+    private:
+        EscenaEq& escena;
+    };
+
     struct Grupo
     {
         juce::String titulo;
@@ -47,23 +65,43 @@ private:
         juce::Rectangle<int> zona;
     };
 
-    void elegir (int personalidad);
+    /** Vistas: los 5 tipos de EQ y después compresor, saturación y limitador. */
+    enum { vistaComp = eq::cantidadPersonalidades, vistaSat, vistaLim, cantidadVistas };
+    int vistaActual() const;
+    juce::Colour acentoModulo (int modulo) const;
+    static const char* idEncendido (int modulo);
+    static const char* idTipo (int modulo);
+    bool encendido (int modulo) const;
+    void alternar (int modulo);
+    void mover (int delta);
+
     void dibujarCurva (juce::Graphics&, juce::Rectangle<float>);
+    void dibujarCompresor (juce::Graphics&, juce::Rectangle<float>);
+    void dibujarSaturacion (juce::Graphics&, juce::Rectangle<float>);
+    void dibujarLimitador (juce::Graphics&, juce::Rectangle<float>);
     void dibujarDinamica (juce::Graphics&, juce::Rectangle<float>);
+    void dibujarMedidor (juce::Graphics&, juce::Rectangle<float>, float reduccionDb, juce::Colour);
+    void dibujarLeyenda (juce::Graphics&, juce::Rectangle<float>, const juce::String& rotulo, const juce::String& texto, juce::Colour);
 
     VictimaProcessor& proc;
-    juce::TextButton botonLampara { T ("LÁMPARA") }, botonConsola { T ("CONSOLA") };
-    juce::ToggleButton encendido { "EQ" };
-    juce::AudioProcessorValueTreeState::ButtonAttachment unionEncendido;
+    int elegida = cadena::modEq;
+
+    std::vector<std::unique_ptr<Solapa>> solapas;
+    juce::TextButton izquierda { T ("◀") }, derecha { T ("▶") };
+    juce::TextButton antes { "ANTES" }, despues { T ("DESPUÉS") };
+    juce::TextButton proponer { "Proponer cadena" }, volver { "Volver" };
     juce::TextButton medirDeNuevo { "Medir de nuevo" };
+    std::array<std::vector<std::unique_ptr<juce::TextButton>>, cadena::cantidadModulos> tipos;
 
     std::vector<std::unique_ptr<Perilla>> perillas;
-    std::array<std::vector<Grupo>, eq::cantidadPersonalidades> grupos;
+    std::array<std::vector<Grupo>, cantidadVistas> grupos;
 
-    juce::Rectangle<int> zonaCabecera, zonaCurva, zonaDinamica, zonaPerillas;
+    juce::Rectangle<int> zonaSolapas, zonaTipos, zonaTituloDin, zonaPantalla, zonaDinamica, zonaPerillas;
     eq::Ajustes vistos;
+    cadena::Ajustes vistosCadena;
     bool hayVistos = false;
-    int personalidadVista = -1;
+    int vistaVista = -1;
+    float reduccionVista = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EscenaEq)
 };

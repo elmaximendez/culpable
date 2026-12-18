@@ -32,6 +32,7 @@ endif()
 set(CULPABLE_CORE
     source/core/Comisaria.cpp
     source/core/Ecualizador.cpp
+    source/core/Cadena.cpp
     source/core/Estilo.cpp)
 
 function(culpable_configurar destino)
@@ -119,6 +120,7 @@ if(CULPABLE_TESTS)
         tests/Pruebas.cpp
         source/core/Comisaria.cpp
         source/core/Ecualizador.cpp
+        source/core/Cadena.cpp
         source/victima/Dinamica.cpp
         source/victima/Letra.cpp
         source/victima/Forense.cpp

@@ -23,14 +23,16 @@ Esta es la **v1**: sin ARA, con foco en **sibilancia y aspereza** de la voz. El 
 5. **Sentencia sugerida** pone cada fader según el género sin pasar la constitución. **Ejecutar sentencia** la aplica. **Apelar** compara antes y después al mismo volumen; **Deshacer** vuelve atrás.
 6. En el master, el **Detective** te dice quién tiene la culpa de cada síntoma (barro, chillido, sibilancia, retumbe, tapa la voz) y, con **Ejecutar sentencia**, aplica el arreglo en el Testigo de cada culpable (por ejemplo, un recorte cortito en el hi-hat sólo cuando cae sobre una ese).
 
-## Escena del crimen: EQ con personalidades y dinámica por banda
+## Escena del crimen: la cadena en solapas
 
-La Víctima, además de investigar, ahora arregla. Abajo de la línea de eses tiene un EQ con dos **personalidades** propias, inspiradas en cómo sonaban los equipos analógicos (no copian ningún equipo con nombre), cada una con sus propias perillas:
+La Víctima, además de investigar, ahora arregla. Abajo de la línea de eses hay una **solapa por proceso** (EQ, Compresor, Saturación, Limitador). Cada solapa tiene su luz de encendido, se reordena con las flechas (el número dice su lugar en la cadena) y adentro se elige el modelo, cada uno con sus perillas. Los modelos copian cómo se comportan los clásicos, con nombres propios y sin marcas:
 
-- **Lámpara** (válvulas, suave para el brillo): frecuencias por pasos, curvas anchas, graves con *Realce* y *Atenuar* que se usan a la vez (sube el fondo y deja un pozo justo arriba), medios anchos, *Aire* y *Suavizar* arriba, y una válvula que suma armónicos pares (*Calor*).
-- **Consola** (más mordida): pasa altos, graves y agudos en estante, dos medios con **Q proporcional** (se angosta cuanto más subís o bajás) y un transformador que suma armónicos impares (*Mordida*).
+- **EQ:** *Lámpara* (pasivo de válvulas: pasos fijos, Realce y Atenuar graves a la vez, Aire, Calor de pares), *Consola* (Q proporcional y transformador con Mordida), *Gráfico* (10 bandas fijas por octava con Q proporcional), *Digital* (tres campanas con Q libre, pasa altos y pasa bajos, sin color) y *Dinámico* (dos bandas que actúan sólo cuando esa zona se pasa del umbral; la curva se mueve en vivo).
+- **Compresor:** *FET* (rapidísimo, con mordida; con el ratio al máximo hace "todos los botones"), *Óptico* (lento, suelta según cuánto comprimió), *VCA* (limpio) y *Válvula* (ratio variable, codo muy ancho). Con **Foco** puede actuar sólo en una zona (graves, cuerpo, medios, presencia o aire).
+- **Saturación:** Cinta, Válvula y Transistor, con anti-aliasing por antiderivada (sin latencia).
+- **Limitador:** Suave (codo ancho, suelta despacio) y Clip (redondea y nunca pasa el techo). Sin anticipación, así no agrega latencia.
 
-La saturación usa anti-aliasing por antiderivada, así que no agrega latencia. Todos los controles son parámetros automatizables.
+**Antes / Después** compara la voz sin y con la cadena **al mismo volumen** (mide cuánto cambia el nivel y lo compensa), para que no engañe que suene más fuerte. **Proponer cadena** arma todo según cómo se mueve la voz antes de la cadena (compresor según la dinámica, un poco de cinta, limitador a −1 dB); **Volver** la deja como estaba.
 
 **El Detective dicta el EQ.** Cuando el culpable de *Chillido*, *Barro* o *Retumbe* es la voz misma, la sentencia busca dónde sobresale y propone el ajuste ("Consola: medios agudos −3 dB en 4,2 kHz (Q 2)"). Si otras pistas *Tapan la voz*, también le propone a ella presencia y aire con la Lámpara. **Ejecutar sentencia** lo carga en la Víctima, **Apelar** lo compara con cómo estaba y **Deshacer** lo vuelve atrás.
 

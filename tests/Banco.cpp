@@ -348,6 +348,34 @@ int main (int argc, char** argv)
         std::cout << se.victima.dinamica().texto << "\n";
     }
 
+    std::cout << "La cadena: proponer, antes y después, orden\n";
+    {
+        se.tocar (s, 0.5, 8.0);
+        for (int k = 0; k < 20; ++k) Sesion::bombear (20);
+        se.victima.proponerCadena();
+        std::cout << "  " << se.victima.textoPropuesta() << "\n";
+        const auto c = se.victima.ajustesCadena();
+        CHEQUEAR (c.lim.encendido && se.victima.puedeDeshacerPropuesta(), "propone la cadena entera desde la dinámica");
+        std::vector<float> conCadena, sinCadena;
+        se.tocar (s, 1.0, 8.0, &conCadena);
+        se.victima.setAntesCadena (true);
+        se.tocar (s, 1.0, 8.0, &sinCadena);
+        se.victima.setAntesCadena (false);
+        auto energia = [] (const std::vector<float>& x) { double e = 0; for (auto v : x) e += (double) v * v; return aDb (e); };
+        const float diferencia = energia (sinCadena) - energia (conCadena);
+        CHEQUEAR (std::abs (diferencia) < 1.5f, T ("Antes y Después suenan al mismo volumen (") + textoDb (diferencia, 1, true) + ")");
+        auto o = se.victima.orden();
+        std::swap (o[1], o[3]);
+        se.victima.setOrden (o);
+        juce::MemoryBlock estado;
+        se.victima.getStateInformation (estado);
+        VictimaProcessor copia;
+        copia.setStateInformation (estado.getData(), (int) estado.getSize());
+        CHEQUEAR (copia.orden() == o && copia.ajustesCadena() == se.victima.ajustesCadena(), "el orden y la cadena vuelven con el proyecto");
+        std::swap (o[1], o[3]);
+        se.victima.setOrden (o);
+    }
+
     std::cout << "Evidencia alterada\n";
     {
         Senales otra = s;
@@ -395,8 +423,29 @@ int main (int argc, char** argv)
             eq::escribirTodo (se.victima.parametros, otra);
             for (int k = 0; k < 10; ++k) Sesion::bombear (25);
             capturar (*ev, carpeta.getChildFile ("victima-lampara.png"));
+            otra.personalidad = eq::grafico;
+            otra.gra.db = { 0, -2, 0, -3, 0, 1.5f, 3, 2, 0, 2.5f };
+            eq::escribirTodo (se.victima.parametros, otra);
+            for (int k = 0; k < 10; ++k) Sesion::bombear (25);
+            capturar (*ev, carpeta.getChildFile ("victima-grafico.png"));
             eq::escribirTodo (se.victima.parametros, a);
             for (int k = 0; k < 4; ++k) Sesion::bombear (25);
+        }
+        // Las otras solapas
+        if (auto* ve = dynamic_cast<VictimaEditor*> (ev.get()))
+        {
+            auto& escena = ve->escenaDelCrimen();
+            se.tocar (s, 1.0, 3.0);
+            const std::pair<int, const char*> solapas[] = { { cadena::modCompresor, "victima-compresor.png" },
+                                                            { cadena::modSaturacion, "victima-saturacion.png" },
+                                                            { cadena::modLimitador, "victima-limitador.png" } };
+            for (auto [m, archivo] : solapas)
+            {
+                escena.elegirSolapa (m);
+                for (int k = 0; k < 10; ++k) Sesion::bombear (25);
+                capturar (*ev, carpeta.getChildFile (archivo));
+            }
+            escena.elegirSolapa (cadena::modEq);
         }
         capturar (*et, carpeta.getChildFile ("testigo.png"));
         capturar (*ed, carpeta.getChildFile ("detective.png"));

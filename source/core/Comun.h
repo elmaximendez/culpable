@@ -15,6 +15,14 @@ namespace culpable
 /** Texto UTF-8 (los fuentes se guardan en UTF-8; en MSVC se compila con /utf-8). */
 inline juce::String T (const char* utf8) { return juce::String::fromUTF8 (utf8); }
 
+/** Mayúsculas que también entienden las tildes (toUpperCase depende del idioma del sistema). */
+inline juce::String mayus (const juce::String& s)
+{
+    return s.toUpperCase()
+            .replace (T ("á"), T ("Á")).replace (T ("é"), T ("É")).replace (T ("í"), T ("Í"))
+            .replace (T ("ó"), T ("Ó")).replace (T ("ú"), T ("Ú")).replace (T ("ñ"), T ("Ñ"));
+}
+
 inline float aDb (double potencia) noexcept
 {
     return (float) (10.0 * std::log10 (std::max (potencia, 1.0e-20)));
@@ -149,6 +157,19 @@ struct Biquad
         b0 = (float) ((1.0 + c) / 2.0 / a0);
         b1 = (float) (-(1.0 + c) / a0);
         b2 = b0;
+        a1 = (float) (-2.0 * c / a0);
+        a2 = (float) ((1.0 - alfa) / a0);
+    }
+
+    /** Pasa banda con ganancia 1 en el centro. */
+    void pasaBanda (double sr, double hz, double q)
+    {
+        const double w = juce::MathConstants<double>::twoPi * juce::jlimit (10.0, sr * 0.45, hz) / sr;
+        const double c = std::cos (w), alfa = std::sin (w) / (2.0 * q);
+        const double a0 = 1.0 + alfa;
+        b0 = (float) (alfa / a0);
+        b1 = 0;
+        b2 = (float) (-alfa / a0);
         a1 = (float) (-2.0 * c / a0);
         a2 = (float) ((1.0 - alfa) / a0);
     }
