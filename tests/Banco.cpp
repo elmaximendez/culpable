@@ -428,6 +428,24 @@ int main (int argc, char** argv)
             eq::escribirTodo (se.victima.parametros, otra);
             for (int k = 0; k < 10; ++k) Sesion::bombear (25);
             capturar (*ev, carpeta.getChildFile ("victima-grafico.png"));
+            otra.personalidad = eq::claseA;
+            otra.ca.pasaAltosPaso = 2;
+            otra.ca.gravesPaso = 1;
+            otra.ca.gravesDb = -3.0f;
+            otra.ca.mediosPaso = 3;
+            otra.ca.mediosDb = 4.0f;
+            otra.ca.agudosDb = 2.0f;
+            otra.ca.hierro = 4.0f;
+            eq::escribirTodo (se.victima.parametros, otra);
+            for (int k = 0; k < 10; ++k) Sesion::bombear (25);
+            capturar (*ev, carpeta.getChildFile ("victima-clasea.png"));
+            otra.personalidad = eq::aire;
+            otra.ai.db = { 0, -1.5f, -2.0f, 0, 1.0f };
+            otra.ai.airePaso = 3;
+            otra.ai.aireDb = 6.0f;
+            eq::escribirTodo (se.victima.parametros, otra);
+            for (int k = 0; k < 10; ++k) Sesion::bombear (25);
+            capturar (*ev, carpeta.getChildFile ("victima-aire.png"));
             eq::escribirTodo (se.victima.parametros, a);
             for (int k = 0; k < 4; ++k) Sesion::bombear (25);
         }
@@ -444,6 +462,26 @@ int main (int argc, char** argv)
                 escena.elegirSolapa (m);
                 for (int k = 0; k < 10; ++k) Sesion::bombear (25);
                 capturar (*ev, carpeta.getChildFile (archivo));
+            }
+            // Los modelos nuevos de compresor y saturación
+            {
+                const auto antes = se.victima.ajustesCadena();
+                auto otra = antes;
+                otra.comp.encendido = true;
+                otra.comp.modelo = cadena::diodo;
+                otra.comp.umbralDb = -28;
+                otra.comp.ratio = 4;
+                otra.sat.encendido = true;
+                otra.sat.caracter = cadena::excitador;
+                otra.sat.drive = 5;
+                cadena::escribirTodo (se.victima.parametros, otra);
+                escena.elegirSolapa (cadena::modCompresor);
+                for (int k = 0; k < 10; ++k) Sesion::bombear (25);
+                capturar (*ev, carpeta.getChildFile ("victima-diodo.png"));
+                escena.elegirSolapa (cadena::modSaturacion);
+                for (int k = 0; k < 10; ++k) Sesion::bombear (25);
+                capturar (*ev, carpeta.getChildFile ("victima-excitador.png"));
+                cadena::escribirTodo (se.victima.parametros, antes);
             }
             escena.elegirSolapa (cadena::modEq);
         }

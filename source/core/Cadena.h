@@ -35,14 +35,14 @@ juce::String nombreFoco (int f);
 /** Zona de cada foco (igual que las bandas de la dinámica). */
 std::pair<float, float> zonaFoco (int f);
 
-enum Caracter : int { cinta = 0, valvula, transistor, cantidadCaracteres };
+enum Caracter : int { cinta = 0, valvula, transistor, excitador, cantidadCaracteres };
 juce::String nombreCaracter (int c);
 
 /** Modelos de compresor, por cómo se comportan los clásicos (sin copiar ninguno):
     FET (rapidísimo, con mordida; con el ratio al máximo hace "todos los botones"),
     Óptico (lento y suave, suelta según cuánto comprimió), VCA (limpio y preciso) y
     Válvula (ratio variable: cuanto más fuerte llega, más aprieta, con codo muy ancho). */
-enum ModeloCompresor : int { fet = 0, optico, vca, valvulaMu, cantidadModelos };
+enum ModeloCompresor : int { fet = 0, optico, vca, valvulaMu, diodo, opticoValvula, cantidadModelos };
 juce::String nombreModelo (int m);
 juce::String caracterModelo (int m);
 
@@ -141,11 +141,12 @@ private:
     static constexpr int kMax = 8;
     double sr = 48000;
     int canales = 2;
-    struct Estado { double x1 = 0, g1 = 0; float dcX = 0, dcY = 0, lp = 0; EstadoBiquad tono; };
+    struct Estado { double x1 = 0, g1 = 0; float dcX = 0, dcY = 0, lp = 0; EstadoBiquad tono, ex; };
     std::array<Estado, kMax> est {};
     float rDc = 0.999f, aLp = 1;
-    Biquad tono;
+    Biquad tono, exPa;
     float tonoArmado = 1000;
+    bool exArmado = false;
     float driveSuave = 0;
 };
 

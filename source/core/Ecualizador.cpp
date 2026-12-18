@@ -5,7 +5,7 @@ namespace culpable::eq
 
 juce::String nombrePersonalidad (int p)
 {
-    static const char* n[] = { "Lámpara", "Consola", "Gráfico", "Digital", "Dinámico" };
+    static const char* n[] = { "Lámpara", "Consola", "Gráfico", "Digital", "Dinámico", "Clase A", "Aire" };
     return T (n[juce::jlimit (0, (int) cantidadPersonalidades - 1, p)]);
 }
 
@@ -17,6 +17,8 @@ juce::String caracterPersonalidad (int p)
         case grafico:  return T ("gráfico de rack: 10 bandas fijas por octava, se angostan cuanto más las movés");
         case digital:  return T ("quirúrgico y limpio: tres campanas con Q libre, sin color");
         case dinamico: return T ("dinámico: cada banda actúa sólo cuando esa zona se pasa del umbral");
+        case claseA:   return T ("clase A de inductores: pasos fijos, medios anchos y musicales, hierro que engorda");
+        case aire:     return T ("bandas anchas fijas que casi no se oyen moverse y un aire de estante muy ancho");
         default: break;
     }
     return T ("pasivo de válvulas, suave para el brillo: pasos fijos, subir y atenuar graves a la vez, calor de pares");
@@ -25,6 +27,36 @@ juce::String caracterPersonalidad (int p)
 const std::array<float, kBandasGrafico>& frecuenciasGrafico()
 {
     static const std::array<float, kBandasGrafico> f { 31.25f, 62.5f, 125, 250, 500, 1000, 2000, 4000, 8000, 16000 };
+    return f;
+}
+
+const std::vector<float>& pasosPasaAltosClaseA()
+{
+    static const std::vector<float> v { 0, 50, 80, 160, 300 };
+    return v;
+}
+
+const std::vector<float>& pasosGravesClaseA()
+{
+    static const std::vector<float> v { 35, 60, 110, 220 };
+    return v;
+}
+
+const std::vector<float>& pasosMediosClaseA()
+{
+    static const std::vector<float> v { 360, 700, 1600, 3200, 4800, 7200 };
+    return v;
+}
+
+const std::vector<float>& pasosAire()
+{
+    static const std::vector<float> v { 2500, 5000, 10000, 20000, 40000 };
+    return v;
+}
+
+const std::array<float, kBandasAire>& frecuenciasAire()
+{
+    static const std::array<float, kBandasAire> f { 10, 40, 160, 650, 2500 };
     return f;
 }
 
@@ -127,6 +159,67 @@ Filtros armarFiltros (const Ajustes& a, double sr, const float* gDin)
         }
         return f;
     }
+    if (a.personalidad == claseA)
+    {
+        const auto& c = a.ca;
+        const auto pick = [] (const std::vector<float>& v, int i) { return v[(size_t) juce::jlimit (0, (int) v.size() - 1, i)]; };
+        {
+            auto& bq = sumar();
+            const float pa = pick (pasosPasaAltosClaseA(), c.pasaAltosPaso);
+            if (pa > 1.0f)
+                bq.pasaAltos (sr, pa, 0.6); // 18 dB/oct en el original; acá uno suave y uno más
+        }
+        {
+            auto& bq = sumar();
+            const float pa = pick (pasosPasaAltosClaseA(), c.pasaAltosPaso);
+            if (pa > 1.0f)
+                bq.pasaAltos (sr, pa * 1.2f, 0.9);
+        }
+        {
+            auto& bq = sumar();
+            if (std::abs (c.gravesDb) > 0.01f)
+                bq.estanteGrave (sr, pick (pasosGravesClaseA(), c.gravesPaso), c.gravesDb, 0.8);
+        }
+        {
+            // Medios del inductor: anchos, un poco más angostos cuanto más se mueven
+            auto& bq = sumar();
+            if (std::abs (c.mediosDb) > 0.01f)
+                bq.pico (sr, pick (pasosMediosClaseA(), c.mediosPaso), 0.9f + 0.4f * std::abs (c.mediosDb) / 18.0f, c.mediosDb);
+        }
+        {
+            auto& bq = sumar();
+            if (std::abs (c.agudosDb) > 0.01f)
+                bq.estanteAgudo (sr, 12000.0, c.agudosDb, 0.8);
+        }
+        return f;
+    }
+    if (a.personalidad == aire)
+    {
+        const auto& x = a.ai;
+        for (int i = 0; i < kBandasAire; ++i)
+        {
+            auto& bq = sumar();
+            const float db = x.db[(size_t) i];
+            if (std::abs (db) > 0.01f)
+            {
+                if (i == 0)
+                    bq.estanteGrave (sr, 20.0, db, 0.5); // "sub": todo lo de abajo
+                else
+                    bq.pico (sr, frecuenciasAire()[(size_t) i], 0.55, db);
+            }
+        }
+        {
+            // Estante de aire muy ancho: empieza a subir bastante antes de la frecuencia elegida.
+            auto& bq = sumar();
+            if (x.aireDb > 0.01f)
+            {
+                const auto& v = pasosAire();
+                const double hz = std::min ((double) v[(size_t) juce::jlimit (0, (int) v.size() - 1, x.airePaso)], sr * 0.45);
+                bq.estanteAgudo (sr, hz * 0.7, x.aireDb, 0.35);
+            }
+        }
+        return f;
+    }
     if (a.personalidad == dinamico)
     {
         for (int i = 0; i < 2; ++i)
@@ -225,6 +318,8 @@ enum Id
     idGra0, idGraSalida = idGra0 + kBandasGrafico,
     idDigPa, idDigPb, idDig1Hz, idDigFin = idDig1Hz + 9,
     idDin1Hz = idDigFin, idDinAtaque = idDin1Hz + 8, idDinRelajo,
+    idCaPa, idCaGrHz, idCaGrDb, idCaMeHz, idCaMeDb, idCaAgDb, idCaHierro, idCaSalida,
+    idAi0, idAiHz = idAi0 + kBandasAire, idAiDb, idAiSalida,
     cantidadIds
 };
 
@@ -235,6 +330,8 @@ const char* const kIds[] = {
     "gra_31", "gra_63", "gra_125", "gra_250", "gra_500", "gra_1k", "gra_2k", "gra_4k", "gra_8k", "gra_16k", "gra_salida",
     "dig_pa_hz", "dig_pb_hz", "dig_1_hz", "dig_1_db", "dig_1_q", "dig_2_hz", "dig_2_db", "dig_2_q", "dig_3_hz", "dig_3_db", "dig_3_q",
     "din_1_hz", "din_1_q", "din_1_umbral", "din_1_rango", "din_2_hz", "din_2_q", "din_2_umbral", "din_2_rango", "din_ataque", "din_relajo",
+    "ca_pa", "ca_gr_hz", "ca_gr_db", "ca_me_hz", "ca_me_db", "ca_ag_db", "ca_hierro", "ca_salida",
+    "ai_sub", "ai_40", "ai_160", "ai_650", "ai_2k5", "ai_hz", "ai_db", "ai_salida",
 };
 static_assert (std::size (kIds) == cantidadIds);
 
@@ -274,7 +371,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout crearParametros()
 
     l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { kIds[idEncendido], 1 }, T ("EQ encendido"), true));
     l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { kIds[idTipo], 1 }, T ("EQ personalidad"),
-                                                         juce::StringArray { T ("Lámpara"), T ("Consola"), T ("Gráfico"), T ("Digital"), T ("Dinámico") }, 0));
+                                                         juce::StringArray { T ("Lámpara"), T ("Consola"), T ("Gráfico"), T ("Digital"), T ("Dinámico"), T ("Clase A"), T ("Aire") }, 0));
 
     // Lámpara
     l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { kIds[idLamGrHz], 1 }, T ("Lámpara graves Hz"), textosPasos (pasosGravesLampara()), 2));
@@ -338,6 +435,30 @@ juce::AudioProcessorValueTreeState::ParameterLayout crearParametros()
                      [] (float v) { return juce::String (v, v < 10 ? 1 : 0).replaceCharacter ('.', ',') + " ms"; }));
     l.add (flotante (idDinRelajo, T ("Dinámico relajo"), rangoHz (10.0f, 1000.0f, 120.0f), 120.0f,
                      [] (float v) { return juce::String (juce::roundToInt (v)) + " ms"; }));
+
+    // Clase A
+    {
+        juce::StringArray pa { T ("Apagado") };
+        for (size_t i = 1; i < pasosPasaAltosClaseA().size(); ++i)
+            pa.add (textoHz (pasosPasaAltosClaseA()[i]));
+        l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { kIds[idCaPa], 1 }, T ("Clase A pasa altos"), pa, 0));
+        l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { kIds[idCaGrHz], 1 }, T ("Clase A graves Hz"), textosPasos (pasosGravesClaseA()), 1));
+        l.add (flotante (idCaGrDb, T ("Clase A graves"), juce::NormalisableRange<float> (-16.0f, 16.0f, 0.1f), 0.0f, txtDb));
+        l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { kIds[idCaMeHz], 1 }, T ("Clase A medios Hz"), textosPasos (pasosMediosClaseA()), 3));
+        l.add (flotante (idCaMeDb, T ("Clase A medios"), juce::NormalisableRange<float> (-18.0f, 18.0f, 0.1f), 0.0f, txtDb));
+        l.add (flotante (idCaAgDb, T ("Clase A agudos"), juce::NormalisableRange<float> (-16.0f, 16.0f, 0.1f), 0.0f, txtDb));
+        l.add (flotante (idCaHierro, T ("Clase A hierro"), cero10, 0.0f, txtPerilla));
+        l.add (flotante (idCaSalida, T ("Clase A salida"), salida, 0.0f, txtDb));
+    }
+    // Aire
+    {
+        const char* nombres[] = { "Aire sub", "Aire 40 Hz", "Aire 160 Hz", "Aire 650 Hz", "Aire 2,5 kHz" };
+        for (int i = 0; i < kBandasAire; ++i)
+            l.add (flotante (idAi0 + i, T (nombres[i]), juce::NormalisableRange<float> (-10.0f, 10.0f, 0.1f), 0.0f, txtDb));
+        l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { kIds[idAiHz], 1 }, T ("Aire Hz"), textosPasos (pasosAire()), 3));
+        l.add (flotante (idAiDb, T ("Aire"), juce::NormalisableRange<float> (0.0f, 15.0f, 0.1f), 0.0f, txtDb));
+        l.add (flotante (idAiSalida, T ("Aire salida"), salida, 0.0f, txtDb));
+    }
     return l;
 }
 
@@ -390,6 +511,19 @@ Ajustes Lector::leer() const noexcept
         a.din.b[(size_t) i] = { f (idDin1Hz + i * 4), f (idDin1Hz + i * 4 + 1), f (idDin1Hz + i * 4 + 2), f (idDin1Hz + i * 4 + 3) };
     a.din.ataqueMs = f (idDinAtaque);
     a.din.relajoMs = f (idDinRelajo);
+    a.ca.pasaAltosPaso = n (idCaPa);
+    a.ca.gravesPaso = n (idCaGrHz);
+    a.ca.gravesDb = f (idCaGrDb);
+    a.ca.mediosPaso = n (idCaMeHz);
+    a.ca.mediosDb = f (idCaMeDb);
+    a.ca.agudosDb = f (idCaAgDb);
+    a.ca.hierro = f (idCaHierro);
+    a.ca.salidaDb = f (idCaSalida);
+    for (int i = 0; i < kBandasAire; ++i)
+        a.ai.db[(size_t) i] = f (idAi0 + i);
+    a.ai.airePaso = n (idAiHz);
+    a.ai.aireDb = f (idAiDb);
+    a.ai.salidaDb = f (idAiSalida);
     return a;
 }
 
@@ -453,6 +587,19 @@ void escribirTodo (juce::AudioProcessorValueTreeState& v, const Ajustes& a)
     }
     escribir (v, kIds[idDinAtaque], a.din.ataqueMs);
     escribir (v, kIds[idDinRelajo], a.din.relajoMs);
+    escribir (v, kIds[idCaPa], (float) a.ca.pasaAltosPaso);
+    escribir (v, kIds[idCaGrHz], (float) a.ca.gravesPaso);
+    escribir (v, kIds[idCaGrDb], a.ca.gravesDb);
+    escribir (v, kIds[idCaMeHz], (float) a.ca.mediosPaso);
+    escribir (v, kIds[idCaMeDb], a.ca.mediosDb);
+    escribir (v, kIds[idCaAgDb], a.ca.agudosDb);
+    escribir (v, kIds[idCaHierro], a.ca.hierro);
+    escribir (v, kIds[idCaSalida], a.ca.salidaDb);
+    for (int i = 0; i < kBandasAire; ++i)
+        escribir (v, kIds[idAi0 + i], a.ai.db[(size_t) i]);
+    escribir (v, kIds[idAiHz], (float) a.ai.airePaso);
+    escribir (v, kIds[idAiDb], a.ai.aireDb);
+    escribir (v, kIds[idAiSalida], a.ai.salidaDb);
 }
 
 // ============================================================================
@@ -579,7 +726,9 @@ void Motor::recalcular (const Ajustes& a)
     filtros = nuevos;
     const float sal = a.personalidad == consola ? a.con.salidaDb
                     : a.personalidad == lampara ? a.lam.salidaDb
-                    : a.personalidad == grafico ? a.gra.salidaDb : 0.0f;
+                    : a.personalidad == grafico ? a.gra.salidaDb
+                    : a.personalidad == claseA ? a.ca.salidaDb
+                    : a.personalidad == aire ? a.ai.salidaDb : 0.0f;
     ganSalida = desdeDbAGanancia (sal);
 }
 
@@ -702,6 +851,24 @@ void Motor::procesar (juce::AudioBuffer<float>& buffer, const Ajustes& pedido) n
             seguir (s.dig.c[b].q, p.dig.c[b].q, cambio);
         }
         s.din = p.din; // el Dinámico ya se mueve suave por su detector
+        if (s.ca.pasaAltosPaso != p.ca.pasaAltosPaso || s.ca.gravesPaso != p.ca.gravesPaso || s.ca.mediosPaso != p.ca.mediosPaso
+            || s.ai.airePaso != p.ai.airePaso)
+        {
+            s.ca.pasaAltosPaso = p.ca.pasaAltosPaso;
+            s.ca.gravesPaso = p.ca.gravesPaso;
+            s.ca.mediosPaso = p.ca.mediosPaso;
+            s.ai.airePaso = p.ai.airePaso;
+            cambio = true;
+        }
+        seguir (s.ca.gravesDb, p.ca.gravesDb, cambio);
+        seguir (s.ca.mediosDb, p.ca.mediosDb, cambio);
+        seguir (s.ca.agudosDb, p.ca.agudosDb, cambio);
+        seguir (s.ca.hierro, p.ca.hierro, cambio);
+        seguir (s.ca.salidaDb, p.ca.salidaDb, cambio);
+        for (size_t b = 0; b < (size_t) kBandasAire; ++b)
+            seguir (s.ai.db[b], p.ai.db[b], cambio);
+        seguir (s.ai.aireDb, p.ai.aireDb, cambio);
+        seguir (s.ai.salidaDb, p.ai.salidaDb, cambio);
 
         if (s.personalidad == dinamico)
             cambio = detectarDinamico (buffer, i0, std::min (kSub, n - i0)) || cambio;
@@ -709,12 +876,16 @@ void Motor::procesar (juce::AudioBuffer<float>& buffer, const Ajustes& pedido) n
             recalcular (s);
 
         const int m = std::min (kSub, n - i0);
-        const float drive = esConsola ? s.con.mordida : (s.personalidad == lampara ? s.lam.calor : 0.0f);
+        const bool esClaseA = s.personalidad == claseA;
+        const float drive = esConsola ? s.con.mordida
+                          : s.personalidad == lampara ? s.lam.calor
+                          : esClaseA ? s.ca.hierro : 0.0f;
         const bool saturar = drive > 0.01f;
 
         // Lámpara: válvula asimétrica (pares). Consola: transformador simétrico (impares).
-        const double kIn = esConsola ? 1.0 + drive * 0.4 : 1.0 + drive * 0.3;
-        const double sesgo = esConsola ? 0.0 : 0.3;
+        // Clase A: el hierro del transformador, mayormente impar con un poco de par.
+        const double kIn = esConsola ? 1.0 + drive * 0.4 : (esClaseA ? 1.0 + drive * 0.35 : 1.0 + drive * 0.3);
+        const double sesgo = esConsola ? 0.0 : (esClaseA ? 0.12 : 0.3);
         const double tSesgo = std::tanh (sesgo);
         const double normal = kIn * (1.0 - tSesgo * tSesgo); // pendiente en 0: señales bajas pasan igual
 

@@ -29,11 +29,21 @@ enum Personalidad : int
     grafico = 2, // gráfico de rack: 10 bandas fijas por octava, Q proporcional
     digital = 3, // quirúrgico y limpio: tres campanas con Q libre, pasa altos y pasa bajos
     dinamico = 4,// dos bandas que actúan sólo cuando esa zona se pasa del umbral
+    claseA = 5,  // de inductores y pasos fijos, con el hierro del transformador
+    aire = 6,    // bandas anchas fijas y un estante de aire muy ancho (hasta 40 kHz)
     cantidadPersonalidades
 };
 
 constexpr int kBandasGrafico = 10;
 const std::array<float, kBandasGrafico>& frecuenciasGrafico();
+
+// Pasos de la Clase A y del Aire
+const std::vector<float>& pasosPasaAltosClaseA(); // 0 = apagado
+const std::vector<float>& pasosGravesClaseA();
+const std::vector<float>& pasosMediosClaseA();
+const std::vector<float>& pasosAire();
+constexpr int kBandasAire = 5;
+const std::array<float, kBandasAire>& frecuenciasAire();
 
 juce::String nombrePersonalidad (int p);
 juce::String caracterPersonalidad (int p);
@@ -112,6 +122,22 @@ struct Ajustes
         bool operator== (const Dinamico&) const = default;
     } din;
 
+    struct ClaseA
+    {
+        int pasaAltosPaso = 0, gravesPaso = 1, mediosPaso = 3;
+        float gravesDb = 0, mediosDb = 0, agudosDb = 0;
+        float hierro = 0, salidaDb = 0;
+        bool operator== (const ClaseA&) const = default;
+    } ca;
+
+    struct Aire
+    {
+        std::array<float, kBandasAire> db {};
+        int airePaso = 3;
+        float aireDb = 0, salidaDb = 0;
+        bool operator== (const Aire&) const = default;
+    } ai;
+
     bool operator== (const Ajustes&) const = default;
 };
 
@@ -142,7 +168,7 @@ struct Lector
     void conectar (juce::AudioProcessorValueTreeState& v);
     Ajustes leer() const noexcept;
 
-    std::atomic<float>* p[64] {};
+    std::atomic<float>* p[96] {};
 };
 
 /** Pone un ajuste en un parámetro (hilo de mensajes; avisa al DAW). */
