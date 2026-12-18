@@ -81,7 +81,7 @@ DetectiveEditor::DetectiveEditor (DetectiveProcessor& p) : AudioProcessorEditor 
 
     ejecutar.setColour (juce::TextButton::buttonColourId, color::rojo);
     ejecutar.setColour (juce::TextButton::textColourOffId, color::tiza);
-    ejecutar.setTooltip (T ("Aplica cada sentencia en el Testigo de esa pista o bus"));
+    ejecutar.setTooltip (T ("Aplica cada sentencia en el Testigo de esa pista o bus, y el EQ de la voz en la Víctima"));
     ejecutar.onClick = [this] { proc.ejecutarSentencia(); };
     apelarAntes.setClickingTogglesState (true);
     apelarDespues.setClickingTogglesState (true);
@@ -128,7 +128,7 @@ void DetectiveEditor::sincronizar()
     const bool hay = v.ok && proc.numeroEvidencia() > 0 && ! proc.analizando();
     bool haySentencias = false;
     for (auto& s : v.sospechosos)
-        haySentencias = haySentencias || s.datos.activa;
+        haySentencias = haySentencias || s.datos.activa || s.eq.activa;
 
     analizar.setEncendido (proc.analizando(), ! proc.sobrio);
     analizar.setTextos (proc.analizando() ? T ("TERMINAR") : T ("ANALIZAR"),

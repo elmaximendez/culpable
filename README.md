@@ -23,6 +23,19 @@ Esta es la **v1**: sin ARA, con foco en **sibilancia y aspereza** de la voz. El 
 5. **Sentencia sugerida** pone cada fader según el género sin pasar la constitución. **Ejecutar sentencia** la aplica. **Apelar** compara antes y después al mismo volumen; **Deshacer** vuelve atrás.
 6. En el master, el **Detective** te dice quién tiene la culpa de cada síntoma (barro, chillido, sibilancia, retumbe, tapa la voz) y, con **Ejecutar sentencia**, aplica el arreglo en el Testigo de cada culpable (por ejemplo, un recorte cortito en el hi-hat sólo cuando cae sobre una ese).
 
+## Escena del crimen: EQ con personalidades y dinámica por banda
+
+La Víctima, además de investigar, ahora arregla. Abajo de la línea de eses tiene un EQ con dos **personalidades** propias, inspiradas en cómo sonaban los equipos analógicos (no copian ningún equipo con nombre), cada una con sus propias perillas:
+
+- **Lámpara** (válvulas, suave para el brillo): frecuencias por pasos, curvas anchas, graves con *Realce* y *Atenuar* que se usan a la vez (sube el fondo y deja un pozo justo arriba), medios anchos, *Aire* y *Suavizar* arriba, y una válvula que suma armónicos pares (*Calor*).
+- **Consola** (más mordida): pasa altos, graves y agudos en estante, dos medios con **Q proporcional** (se angosta cuanto más subís o bajás) y un transformador que suma armónicos impares (*Mordida*).
+
+La saturación usa anti-aliasing por antiderivada, así que no agrega latencia. Todos los controles son parámetros automatizables.
+
+**El Detective dicta el EQ.** Cuando el culpable de *Chillido*, *Barro* o *Retumbe* es la voz misma, la sentencia busca dónde sobresale y propone el ajuste ("Consola: medios agudos −3 dB en 4,2 kHz (Q 2)"). Si otras pistas *Tapan la voz*, también le propone a ella presencia y aire con la Lámpara. **Ejecutar sentencia** lo carga en la Víctima, **Apelar** lo compara con cómo estaba y **Deshacer** lo vuelve atrás.
+
+**Dinámica por banda.** Mientras suena, la Víctima mide cuánto se mueve el nivel de la voz en cinco zonas (graves, cuerpo, medios, presencia, aire), sólo cuando canta. Cada banda sale **APLASTADA** (sobrecomprimida), **EN REGLA** o **SALTA** (le falta compresión), según lo esperado para una voz principal y el código penal del género. Si una zona se mueve mucho menos que la voz entera, avisa que algo la aplasta sólo a ella (un multibanda o un de-esser pasado). Los rangos esperados son valores iniciales para calibrar con tomas reales.
+
 ## Cómo funciona por dentro
 
 - **Comisaría** (`source/core/Comisaria.*`): memoria compartida (archivo mapeado en `/tmp/culpable` o `%TEMP%\Culpable`) donde todas las instancias publican su espectro. Funciona aunque el DAW cargue cada plugin en un proceso distinto.
@@ -47,7 +60,7 @@ cmake --build build --config Release
 
 ### Pruebas
 
-- `CulpablePruebas`: letra, detección de eses, proyección y comisaría.
+- `CulpablePruebas`: letra, detección de eses, proyección, comisaría, EQ (respuesta medida con senos, saturación, sentencias) y dinámica por banda.
 - `CulpableBanco`: una sesión simulada con Víctima, Testigos y Detective (sin DAW), que además guarda capturas de las tres ventanas.
 
 ## Pendiente (próximas versiones)

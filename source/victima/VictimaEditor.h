@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../core/Estilo.h"
+#include "EscenaEq.h"
 #include "LineaDeEses.h"
 #include "VictimaProcessor.h"
 
@@ -69,6 +70,9 @@ private:
     // Sentencia
     juce::TextButton sugerida { "Sugerida" }, ejecutar { "Ejecutar sentencia" };
     juce::TextButton apelarAntes { "Antes" }, apelarDespues { T ("Después") }, deshacer { "Deshacer" };
+
+    // Escena del crimen: EQ con personalidades y dinámica por banda
+    EscenaEq escena;
 
     std::unique_ptr<VentanaPrevia> ventanaPrevia;
     juce::Rectangle<int> zonaCaso, zonaLinea, zonaFicha, zonaTextoFicha, zonaAlerta;

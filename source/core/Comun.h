@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cmath>
+#include <complex>
 #include <cstdint>
 #include <vector>
 
@@ -110,12 +111,12 @@ struct Biquad
         a2 = (float) ((1.0 - alfa / A) / a0);
     }
 
-    void estanteAgudo (double sr, double hz, double db)
+    void estanteAgudo (double sr, double hz, double db, double pendiente = 1.0)
     {
         const double A = std::pow (10.0, db / 40.0);
         const double w = juce::MathConstants<double>::twoPi * juce::jlimit (10.0, sr * 0.45, hz) / sr;
         const double c = std::cos (w), s = std::sin (w);
-        const double alfa = s / 2.0 * std::sqrt (2.0); // pendiente S = 1
+        const double alfa = s / 2.0 * std::sqrt ((A + 1.0 / A) * (1.0 / pendiente - 1.0) + 2.0);
         const double raiz = 2.0 * std::sqrt (A) * alfa;
         const double a0 = (A + 1) - (A - 1) * c + raiz;
         b0 = (float) (A * ((A + 1) + (A - 1) * c + raiz) / a0);
@@ -123,6 +124,54 @@ struct Biquad
         b2 = (float) (A * ((A + 1) + (A - 1) * c - raiz) / a0);
         a1 = (float) (2 * ((A - 1) - (A + 1) * c) / a0);
         a2 = (float) (((A + 1) - (A - 1) * c - raiz) / a0);
+    }
+
+    void estanteGrave (double sr, double hz, double db, double pendiente = 1.0)
+    {
+        const double A = std::pow (10.0, db / 40.0);
+        const double w = juce::MathConstants<double>::twoPi * juce::jlimit (10.0, sr * 0.45, hz) / sr;
+        const double c = std::cos (w), s = std::sin (w);
+        const double alfa = s / 2.0 * std::sqrt ((A + 1.0 / A) * (1.0 / pendiente - 1.0) + 2.0);
+        const double raiz = 2.0 * std::sqrt (A) * alfa;
+        const double a0 = (A + 1) + (A - 1) * c + raiz;
+        b0 = (float) (A * ((A + 1) - (A - 1) * c + raiz) / a0);
+        b1 = (float) (2 * A * ((A - 1) - (A + 1) * c) / a0);
+        b2 = (float) (A * ((A + 1) - (A - 1) * c - raiz) / a0);
+        a1 = (float) (-2 * ((A - 1) + (A + 1) * c) / a0);
+        a2 = (float) (((A + 1) + (A - 1) * c - raiz) / a0);
+    }
+
+    void pasaAltos (double sr, double hz, double q = 0.7071)
+    {
+        const double w = juce::MathConstants<double>::twoPi * juce::jlimit (10.0, sr * 0.45, hz) / sr;
+        const double c = std::cos (w), alfa = std::sin (w) / (2.0 * q);
+        const double a0 = 1.0 + alfa;
+        b0 = (float) ((1.0 + c) / 2.0 / a0);
+        b1 = (float) (-(1.0 + c) / a0);
+        b2 = b0;
+        a1 = (float) (-2.0 * c / a0);
+        a2 = (float) ((1.0 - alfa) / a0);
+    }
+
+    void pasaBajos (double sr, double hz, double q = 0.7071)
+    {
+        const double w = juce::MathConstants<double>::twoPi * juce::jlimit (10.0, sr * 0.45, hz) / sr;
+        const double c = std::cos (w), alfa = std::sin (w) / (2.0 * q);
+        const double a0 = 1.0 + alfa;
+        b0 = (float) ((1.0 - c) / 2.0 / a0);
+        b1 = (float) ((1.0 - c) / a0);
+        b2 = b0;
+        a1 = (float) (-2.0 * c / a0);
+        a2 = (float) ((1.0 - alfa) / a0);
+    }
+
+    /** Respuesta en dB a la frecuencia dada. */
+    float respuestaDb (double sr, double hz) const
+    {
+        const double w = juce::MathConstants<double>::twoPi * hz / sr;
+        const std::complex<double> z1 = std::polar (1.0, -w), z2 = z1 * z1;
+        const auto h = ((double) b0 + (double) b1 * z1 + (double) b2 * z2) / (1.0 + (double) a1 * z1 + (double) a2 * z2);
+        return (float) (20.0 * std::log10 (std::max (1.0e-9, std::abs (h))));
     }
 
     void plano() { b0 = 1; b1 = b2 = a1 = a2 = 0; }

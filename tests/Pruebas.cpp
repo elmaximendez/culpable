@@ -3,6 +3,7 @@
 #include "detective/Investigacion.h"
 
 #include <functional>
+#include "victima/Dinamica.h"
 #include "victima/Forense.h"
 
 #include <iostream>
@@ -216,8 +217,156 @@ static void pruebaComisariaYProyeccion()
     for (int l : { lugarDet, lugarA, lugarB, lugarC }) c->liberar (l);
 }
 
+/** Nivel (dB) de un seno de hz después del motor de EQ, relativo a la entrada. */
+static float medirSeno (const eq::Ajustes& a, float hz, float amplitud = 0.1f)
+{
+    constexpr double sr = 48000.0;
+    eq::Motor m;
+    m.preparar (sr, 1);
+    juce::AudioBuffer<float> b (1, 512);
+    double eIn = 0, eOut = 0;
+    double fase = 0;
+    for (int bloque = 0; bloque < 200; ++bloque)
+    {
+        auto* d = b.getWritePointer (0);
+        for (int i = 0; i < 512; ++i)
+        {
+            d[i] = amplitud * (float) std::sin (fase);
+            fase += juce::MathConstants<double>::twoPi * hz / sr;
+        }
+        double ei = 0;
+        for (int i = 0; i < 512; ++i) ei += (double) d[i] * d[i];
+        m.procesar (b, a);
+        if (bloque >= 100) // después de que se asiente el suavizado
+        {
+            eIn += ei;
+            for (int i = 0; i < 512; ++i) eOut += (double) d[i] * d[i];
+        }
+    }
+    return aDb (eOut) - aDb (eIn);
+}
+
+static void pruebaEcualizador()
+{
+    std::cout << "EQ con personalidades\n";
+    eq::Ajustes plano;
+    CHEQUEAR (std::abs (medirSeno (plano, 1000.0f)) < 0.01f, "con todo en cero no toca nada");
+
+    eq::Ajustes c;
+    c.personalidad = eq::consola;
+    c.con.maHz = 4200.0f;
+    c.con.maDb = -3.0f;
+    c.con.maQ = 2.0f;
+    const float en = medirSeno (c, 4200.0f), lejos = medirSeno (c, 500.0f);
+    CHEQUEAR (std::abs (en + 3.0f) < 0.3f, "Consola: −3 dB en 4,2 kHz (" + textoDb (en, 2) + ")");
+    CHEQUEAR (std::abs (lejos) < 0.2f, "Consola: 500 Hz no se toca (" + textoDb (lejos, 2) + ")");
+    CHEQUEAR (eq::qProporcional (1.0f, 12.0f) > eq::qProporcional (1.0f, 2.0f), "Q proporcional: se angosta cuanto más se mueve");
+
+    c = {};
+    c.personalidad = eq::consola;
+    c.con.pasaAltosHz = 100.0f;
+    CHEQUEAR (medirSeno (c, 30.0f) < -15.0f && std::abs (medirSeno (c, 1000.0f)) < 0.1f, "Consola: pasa altos");
+
+    eq::Ajustes l;
+    l.lam.gravesPaso = 2; // 60 Hz
+    l.lam.realce = 10.0f;
+    l.lam.atenuar = 10.0f;
+    const auto fl = eq::armarFiltros (l, 48000.0);
+    const float abajo = eq::respuestaDb (fl, 48000.0, 30.0f), pozo = eq::respuestaDb (fl, 48000.0, 250.0f);
+    std::cout << "  Lámpara realce+atenuar: 30 Hz " << textoDb (abajo) << ", 250 Hz " << textoDb (pozo) << "\n";
+    CHEQUEAR (abajo > 2.0f && pozo < -1.0f, "Lámpara: realce y atenuar a la vez dejan un pozo arriba");
+
+    l = {};
+    l.lam.airePaso = 4; // 10 kHz
+    l.lam.aire = 5.0f;
+    CHEQUEAR (std::abs (medirSeno (l, 10000.0f) - 5.0f) < 0.3f, "Lámpara: aire +5 en 10 kHz");
+
+    // Saturación: las señales bajas pasan igual, las altas se comprimen, sin continua.
+    l = {};
+    l.lam.calor = 10.0f;
+    CHEQUEAR (std::abs (medirSeno (l, 1000.0f, 0.003f)) < 0.1f, "Lámpara: con calor, lo bajo pasa igual");
+    CHEQUEAR (medirSeno (l, 1000.0f, 0.9f) < -1.0f, "Lámpara: con calor, lo fuerte se redondea");
+    c = {};
+    c.personalidad = eq::consola;
+    c.con.mordida = 10.0f;
+    CHEQUEAR (medirSeno (c, 1000.0f, 0.9f) < -1.0f, "Consola: la mordida comprime lo fuerte");
+
+    // La sentencia del Detective se aplica sobre los ajustes.
+    eq::Propuesta p;
+    p.activa = true;
+    p.personalidad = eq::consola;
+    p.movimientos.push_back ({ eq::conMediosAgudos, 4200.0f, -3.0f, 2.0f });
+    const auto aplicado = eq::aplicar (eq::Ajustes {}, p);
+    CHEQUEAR (aplicado.personalidad == eq::consola && aplicado.con.maDb == -3.0f && aplicado.con.maHz == 4200.0f,
+              "la sentencia carga el EQ: " + p.describir());
+    eq::Propuesta pl;
+    pl.activa = true;
+    pl.personalidad = eq::lampara;
+    pl.movimientos.push_back ({ eq::lamMedios, 2900.0f, 2.0f, 0.7f });
+    const auto al = eq::aplicar (eq::Ajustes {}, pl);
+    CHEQUEAR (eq::pasosMediosLampara()[(size_t) al.lam.mediosPaso] == 3000.0f, "Lámpara: la frecuencia cae en el paso más cercano");
+
+    // Comisaría: el Detective dicta, la Víctima lee.
+    auto com = bus::Comisaria::obtener();
+    uint32_t seq = 0;
+    bool cambio = false;
+    com->leerEq (seq, cambio);
+    com->escribirEq (p);
+    const auto leida = com->leerEq (seq, cambio);
+    CHEQUEAR (cambio && leida.activa && leida.movimientos.size() == 1 && leida.movimientos[0].hz == 4200.0f, "la sentencia de EQ viaja por la comisaría");
+    com->escribirEq ({});
+
+    // Propuestas del Detective para la voz
+    const auto chillido = Investigacion::propuestaParaLaVoz (Sintoma::chillido, 40.0f, 4200.0f, -3.0f);
+    CHEQUEAR (chillido.activa && chillido.personalidad == eq::consola, "chillido de la voz: " + chillido.describir());
+    const auto tapa = Investigacion::propuestaParaLaVoz (Sintoma::tapaLaVoz, 35.0f, 3000.0f, 0.0f);
+    CHEQUEAR (tapa.activa && tapa.personalidad == eq::lampara && tapa.movimientos.size() == 2, "tapa la voz: " + tapa.describir());
+    std::vector<float> esp ((size_t) bus::kBins, -60.0f);
+    esp[(size_t) binDe (4200.0, 48000.0)] = -20.0f;
+    const float pico = Investigacion::picoEnBanda (esp, 48000.0, 2000.0f, 5000.0f, -4.0f);
+    CHEQUEAR (std::abs (pico / 4200.0f - 1.0f) < 0.07f, T ("encuentra dónde sobresale (") + textoHz (pico) + ")");
+}
+
+static void pruebaDinamica()
+{
+    std::cout << "Dinámica por banda\n";
+    constexpr double sr = 48000.0;
+    auto medir = [&] (bool aplastada)
+    {
+        Dinamica d;
+        d.preparar (sr);
+        juce::Random r (3);
+        std::vector<float> x ((size_t) sr * 12);
+        double fase = 0;
+        for (size_t i = 0; i < x.size(); ++i)
+        {
+            // Frases de 0,5 s con un nivel distinto cada una (voz que salta) o siempre igual (aplastada).
+            const int frase = (int) (i / (size_t) (sr * 0.5));
+            const float nivel = aplastada ? 0.25f : 0.25f * std::pow (10.0f, -(float) ((frase * 7) % 5) * 7.0f / 20.0f);
+            fase += juce::MathConstants<double>::twoPi * 180.0 / sr;
+            float v = 0;
+            for (int h = 1; h <= 30; ++h)
+                v += (float) std::sin (fase * h) / (float) h;
+            x[i] = nivel * (0.6f * v + 0.05f * (r.nextFloat() - 0.5f));
+        }
+        for (size_t i = 0; i < x.size(); i += 512)
+        {
+            d.procesar (x.data() + i, (int) std::min<size_t> (512, x.size() - i));
+            d.recoger();
+        }
+        return d.informe (codigosPenales()[0]);
+    };
+    const auto plana = medir (true), salta = medir (false);
+    std::cout << "  " << plana.texto << "\n  " << salta.texto << "\n";
+    CHEQUEAR (plana.segundosVoz > 8.0, "mide sólo mientras canta (" + juce::String (plana.segundosVoz, 1) + " s)");
+    CHEQUEAR (plana.banda[1].estado == Dinamica::Estado::aplastada, "una voz sin movimiento sale aplastada");
+    CHEQUEAR (salta.banda[1].estado == Dinamica::Estado::salta, "una voz que salta 28 dB pide compresión");
+}
+
 int main()
 {
+    pruebaEcualizador();
+    pruebaDinamica();
     pruebaLetra();
     pruebaForense();
     pruebaComisariaYProyeccion();

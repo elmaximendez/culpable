@@ -248,8 +248,10 @@ private:
 VictimaProcessor::VictimaProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput ("Entrada", juce::AudioChannelSet::stereo(), true)
-                          .withOutput ("Salida", juce::AudioChannelSet::stereo(), true))
+                          .withOutput ("Salida", juce::AudioChannelSet::stereo(), true)),
+      parametros (*this, nullptr, "EQ", eq::crearParametros())
 {
+    lectorEq.conectar (parametros);
     comisaria = bus::Comisaria::obtener();
     lugar = comisaria->reclamar (-1);
     hilo = std::make_unique<Hilo> (*this);
@@ -287,6 +289,8 @@ void VictimaProcessor::prepareToPlay (double sampleRate, int bloque)
         e.reset();
     eqFiltro.plano();
     eqDbActual = 0;
+    motorEq.preparar (sr, getTotalNumOutputChannels());
+    medidor.preparar (sr);
     if (comisaria->ok())
         comisaria->escribirMeta (lugar, bus::rolVictima, bus::posPista, 0, nombrePista.isNotEmpty() ? nombrePista : T ("Voz principal"), sr);
 }
@@ -435,10 +439,25 @@ void VictimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         }
     }
 
-    // 4) Lo que sale de la voz va a la Comisaría para el Detective.
+    // 4) Escena del crimen: el EQ con su personalidad. En "Apelar" del Detective,
+    //    suena como estaba antes de su sentencia.
+    {
+        auto ajustes = lectorEq.leer();
+        if (antesEqListo.load (std::memory_order_acquire) && comisaria->ok() && comisaria->eqSuspendida())
+        {
+            const juce::SpinLock::ScopedTryLockType l (candadoAntesEq);
+            if (l.isLocked())
+                ajustes = antesEq;
+        }
+        motorEq.procesar (buffer, ajustes);
+    }
+
+    // 5) Lo que sale de la voz va a la Comisaría para el Detective, y al medidor de dinámica.
+    const float* salida = aMono (buffer, mono);
+    if (corre)
+        medidor.procesar (salida, n);
     if (comisaria->ok() && lugar >= 0)
     {
-        const float* salida = aMono (buffer, mono);
         cuadrador.procesar (salida, n, pos.muestra, corre,
                             [this] (int64_t p, const float* reim) { comisaria->escribirCuadro (lugar, p, reim); });
     }
@@ -459,6 +478,13 @@ void VictimaProcessor::timerCallback()
             comisaria->escribirMeta (lugar, bus::rolVictima, bus::posPista, 0, nombrePista.isNotEmpty() ? nombrePista : T ("Voz principal"), sr);
             publicarEnComisaria();
         }
+    }
+
+    revisarSentenciaEq();
+    if (medidor.recoger() && ++contadorDinamica % 10 == 0) // cada ~0,5 s mientras suena
+    {
+        informeDinamica = medidor.informe (codigo());
+        sendChangeMessage();
     }
 
     const auto est = estadoActual.load();
@@ -490,6 +516,51 @@ void VictimaProcessor::timerCallback()
         alteradaAvisada = alterada.load();
         sendChangeMessage();
     }
+}
+
+void VictimaProcessor::revisarSentenciaEq()
+{
+    if (! comisaria->ok())
+        return;
+    bool cambio = false;
+    const auto p = comisaria->leerEq (seqEqVista, cambio);
+    if (! cambio)
+        return;
+
+    if (p.activa)
+    {
+        // Una sentencia nueva: se guarda cómo estaba (si ya había una, se conserva el "antes" original).
+        if (! hayAntesEq)
+        {
+            const juce::SpinLock::ScopedLockType l (candadoAntesEq);
+            antesEq = lectorEq.leer();
+            hayAntesEq = true;
+            antesEqListo.store (true, std::memory_order_release);
+        }
+        eq::escribirTodo (parametros, eq::aplicar (antesEq, p));
+        textoSentenciaEq = p.describir();
+    }
+    else if (hayAntesEq)
+    {
+        // El Detective deshizo: vuelve como estaba.
+        antesEqListo.store (false, std::memory_order_release);
+        eq::Ajustes previo;
+        {
+            const juce::SpinLock::ScopedLockType l (candadoAntesEq);
+            previo = antesEq;
+            hayAntesEq = false;
+        }
+        eq::escribirTodo (parametros, previo);
+        textoSentenciaEq.clear();
+    }
+    sendChangeMessage();
+}
+
+void VictimaProcessor::medirDinamicaDeNuevo()
+{
+    medidor.reiniciar();
+    informeDinamica = medidor.informe (codigo());
+    sendChangeMessage();
 }
 
 void VictimaProcessor::abrirCaso()
@@ -588,6 +659,7 @@ void VictimaProcessor::cambiarGenero (int g)
         Forense::dictarSugerencia (e, codigo());
     if (estadoActual.load() == Estado::casoAbierto)
         textoInforme = resumen();
+    informeDinamica = medidor.informe (codigo());
     sendChangeMessage();
 }
 
@@ -790,6 +862,7 @@ void VictimaProcessor::getStateInformation (juce::MemoryBlock& destino)
     v.setProperty ("casoAbierto", estadoActual.load() == Estado::casoAbierto, nullptr);
     v.setProperty ("informeCadena", textoCadena, nullptr);
     v.appendChild (perfilVoz.aArbol(), nullptr);
+    v.appendChild (parametros.copyState(), nullptr);
 
     juce::ValueTree evs ("EVIDENCIAS");
     for (auto& e : caso)
@@ -845,6 +918,8 @@ void VictimaProcessor::setStateInformation (const void* datos, int tam)
     ejecutada = (bool) v.getProperty ("ejecutada", false);
     textoCadena = v.getProperty ("informeCadena").toString();
     perfilVoz = PerfilVoz::desdeArbol (v.getChildWithName ("PERFIL"));
+    if (auto p = v.getChildWithName (parametros.state.getType()); p.isValid())
+        parametros.replaceState (p.createCopy());
 
     lugarPreferido = (int) v.getProperty ("lugar", -1);
     if (lugarPreferido >= 0 && lugarPreferido != lugar && comisaria->ok())

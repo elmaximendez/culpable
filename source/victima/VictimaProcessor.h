@@ -3,6 +3,8 @@
 #include "../core/Comisaria.h"
 #include "../core/Cuadrador.h"
 #include "../core/Perfiles.h"
+#include "../core/Ecualizador.h"
+#include "Dinamica.h"
 #include "Forense.h"
 
 #include <mutex>
@@ -105,7 +107,19 @@ public:
     void cambiarGenero (int g);
     juce::String resumen() const;
 
+    // --- Escena del crimen: EQ con personalidades -------------------------------
+    juce::AudioProcessorValueTreeState parametros;
+    eq::Ajustes ajustesEq() const { return lectorEq.leer(); }
+    /** Lo que dictó el Detective y está cargado en el EQ (vacío si no hay). */
+    const juce::String& sentenciaEqDetective() const { return textoSentenciaEq; }
+    bool eqEnApelacion() const { return comisaria->ok() && hayAntesEq && comisaria->eqSuspendida(); }
+
+    // --- Dinámica por banda -----------------------------------------------------
+    const Dinamica::Informe& dinamica() const { return informeDinamica; }
+    void medirDinamicaDeNuevo();
+
 private:
+    void revisarSentenciaEq();
     void timerCallback() override;
     void reconstruirPlan();
     void publicarEnComisaria();
@@ -183,6 +197,19 @@ private:
     Biquad eqFiltro;
     float eqDbActual = 0, eqHzActual = 3000;
     int contadorPublicacion = 0;
+
+    eq::Lector lectorEq;
+    eq::Motor motorEq;
+    juce::SpinLock candadoAntesEq;
+    eq::Ajustes antesEq;          // cómo estaba el EQ antes de la sentencia del Detective
+    bool hayAntesEq = false;
+    std::atomic<bool> antesEqListo { false };
+    uint32_t seqEqVista = 0;
+    juce::String textoSentenciaEq;
+
+    Dinamica medidor;
+    Dinamica::Informe informeDinamica;
+    int contadorDinamica = 0;
     bool alteradaAvisada = false;
     int version = 0;
 

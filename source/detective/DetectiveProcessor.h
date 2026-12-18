@@ -53,7 +53,7 @@ public:
     int testigosConectados() const;
 
     void ejecutarSentencia();
-    bool sentenciaEjecutada() const { return ! ejecutadas.empty(); }
+    bool sentenciaEjecutada() const { return ! ejecutadas.empty() || eqEjecutado; }
     void apelar (bool escucharAntes);
     bool escuchandoAntes() const { return antes.load(); }
     float compensacionAntesDb() const { return compensacionDb; }
@@ -97,6 +97,7 @@ private:
     Veredicto ultimo;
     int evidencia = 0;
     std::vector<std::pair<int, bus::DatosSentencia>> ejecutadas;
+    bool eqEjecutado = false; // le dictó un EQ a la Víctima
     std::atomic<bool> antes { false };
     std::atomic<float> gananciaAntes { 1.0f };
     float compensacionDb = 0.0f;

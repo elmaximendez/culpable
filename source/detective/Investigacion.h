@@ -51,6 +51,7 @@ struct Sospechoso
     Papel papel = Papel::inocente;
     juce::String sentencia;
     bus::DatosSentencia datos; // lo que se ejecuta si se aprieta "Ejecutar sentencia"
+    eq::Propuesta eq;          // sólo la Víctima: el EQ que se carga en su escena del crimen
 };
 
 struct Veredicto
@@ -138,6 +139,12 @@ public:
 
     /** Arma el veredicto con lo que se juntó (escucha larga o ventana corta). */
     static Veredicto juzgar (const Expediente& x, Sintoma s, const CodigoPenal& codigo);
+
+    /** La frecuencia donde más sobresale el master dentro de [lo, hi] (con la pendiente del género). */
+    static float picoEnBanda (const std::vector<float>& espectroDb, double sr, float lo, float hi, float pendienteDbOct);
+
+    /** El EQ que se le dicta a la voz para un síntoma (vacío si no corresponde). */
+    static eq::Propuesta propuestaParaLaVoz (Sintoma s, float porcentajeVoz, float picoHz, float db);
 
     /** Mínimos cuadrados no negativos: A g = b con g >= 0 (A de n×n). */
     static std::vector<double> resolverGanancias (const std::vector<double>& A, const std::vector<double>& b, int n);
