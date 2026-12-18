@@ -114,8 +114,30 @@ public:
     const juce::String& sentenciaEqDetective() const { return textoSentenciaEq; }
     bool eqEnApelacion() const { return comisaria->ok() && hayAntesEq && comisaria->eqSuspendida(); }
 
+    // --- La cadena (solapas) ----------------------------------------------------
+    cadena::Ajustes ajustesCadena() const { return lectorCadena.leer(); }
+    cadena::Orden orden() const { return cadena::desempacar (ordenEmpacado.load()); }
+    void setOrden (const cadena::Orden& o);
+    float reduccionCompresorDb() const { return compresor.reduccionDb(); }
+    float reduccionLimitadorDb() const { return limitador.reduccionDb(); }
+    float gananciaDinamicaEq (int i) const { return motorEq.gananciaDinamica (i); }
+
+    /** Antes y después de toda la cadena, al mismo volumen. */
+    void setAntesCadena (bool a) { antesCadena.store (a); sendChangeMessage(); }
+    bool antesDeLaCadena() const { return antesCadena.load(); }
+    float compensacionCadenaDb() const { return compCadenaDb.load(); }
+
+    /** Propone la cadena entera según cómo se mueve la voz antes de la cadena. */
+    void proponerCadena();
+    void deshacerPropuesta();
+    bool puedeDeshacerPropuesta() const { return hayAntesPropuesta; }
+    const juce::String& textoPropuesta() const { return propuestaTexto; }
+
     // --- Dinámica por banda -----------------------------------------------------
+    /** Cómo se mueve lo que sale (después de la cadena). */
     const Dinamica::Informe& dinamica() const { return informeDinamica; }
+    /** Cómo llega (antes de la cadena): con esto se propone. */
+    const Dinamica::Informe& dinamicaEntrada() const { return informeEntrada; }
     void medirDinamicaDeNuevo();
 
 private:
@@ -207,8 +229,24 @@ private:
     uint32_t seqEqVista = 0;
     juce::String textoSentenciaEq;
 
-    Dinamica medidor;
-    Dinamica::Informe informeDinamica;
+    Dinamica medidor, medidorEntrada;
+    Dinamica::Informe informeDinamica, informeEntrada;
+
+    cadena::Lector lectorCadena;
+    cadena::Compresor compresor;
+    cadena::Saturador saturador;
+    cadena::Limitador limitador;
+    std::atomic<uint32_t> ordenEmpacado { cadena::empacar (cadena::ordenPorDefecto()) };
+    juce::AudioBuffer<float> seco;
+    std::vector<float> monoSeco;
+    std::atomic<bool> antesCadena { false };
+    std::atomic<float> compCadenaDb { 0.0f };
+    double potSeco = 0, potMojado = 0;
+
+    cadena::Ajustes antesPropuesta;
+    cadena::Orden ordenAntesPropuesta = cadena::ordenPorDefecto();
+    bool hayAntesPropuesta = false;
+    juce::String propuestaTexto;
     int contadorDinamica = 0;
     bool alteradaAvisada = false;
     int version = 0;

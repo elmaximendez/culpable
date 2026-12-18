@@ -5,13 +5,27 @@ namespace culpable::eq
 
 juce::String nombrePersonalidad (int p)
 {
-    return p == consola ? T ("Consola") : T ("Lámpara");
+    static const char* n[] = { "Lámpara", "Consola", "Gráfico", "Digital", "Dinámico" };
+    return T (n[juce::jlimit (0, (int) cantidadPersonalidades - 1, p)]);
 }
 
 juce::String caracterPersonalidad (int p)
 {
-    return p == consola ? T ("de consola, con mordida: Q proporcional y transformador que suma impares")
-                        : T ("de válvulas, suave para el brillo: curvas anchas, pasos fijos y calor de armónicos pares");
+    switch (p)
+    {
+        case consola:  return T ("de consola, con mordida: Q proporcional y transformador que suma impares");
+        case grafico:  return T ("gráfico de rack: 10 bandas fijas por octava, se angostan cuanto más las movés");
+        case digital:  return T ("quirúrgico y limpio: tres campanas con Q libre, sin color");
+        case dinamico: return T ("dinámico: cada banda actúa sólo cuando esa zona se pasa del umbral");
+        default: break;
+    }
+    return T ("pasivo de válvulas, suave para el brillo: pasos fijos, subir y atenuar graves a la vez, calor de pares");
+}
+
+const std::array<float, kBandasGrafico>& frecuenciasGrafico()
+{
+    static const std::array<float, kBandasGrafico> f { 31.25f, 62.5f, 125, 250, 500, 1000, 2000, 4000, 8000, 16000 };
+    return f;
 }
 
 const std::vector<float>& pasosGravesLampara()
@@ -73,41 +87,121 @@ constexpr float kDbAire = 1.0f;
 constexpr float kDbSuavizar = 1.0f;
 } // namespace
 
-Filtros armarFiltros (const Ajustes& a, double sr)
+Filtros armarFiltros (const Ajustes& a, double sr, const float* gDin)
 {
     Filtros f;
-    auto sumar = [&] () -> Biquad& { return f.b[(size_t) f.n++]; };
+    // Cada banda ocupa siempre su lugar (plano si está en cero): así la cantidad de
+    // filtros no cambia al mover una perilla y no se reinician los estados (sin clics).
+    auto sumar = [&] () -> Biquad& { auto& q = f.b[(size_t) f.n++]; q.plano(); return q; };
+
+    if (a.personalidad == grafico)
+    {
+        for (int i = 0; i < kBandasGrafico; ++i)
+        {
+            const float db = a.gra.db[(size_t) i];
+            {
+                auto& bq = sumar();
+                if (std::abs (db) > 0.01f)
+                    bq.pico (sr, std::min ((double) frecuenciasGrafico()[(size_t) i], sr * 0.45), qProporcional (1.0f, db) * 1.2f, db);
+            }
+        }
+        return f;
+    }
+    if (a.personalidad == digital)
+    {
+        {
+            auto& bq = sumar();
+            if (a.dig.pasaAltosHz > 20.5f)
+                bq.pasaAltos (sr, a.dig.pasaAltosHz);
+        }
+        for (auto& c : a.dig.c)
+        {
+            auto& bq = sumar();
+            if (std::abs (c.db) > 0.01f)
+                bq.pico (sr, c.hz, c.q, c.db);
+        }
+        {
+            auto& bq = sumar();
+            if (a.dig.pasaBajosHz < 19900.0f)
+                bq.pasaBajos (sr, std::min ((double) a.dig.pasaBajosHz, sr * 0.45));
+        }
+        return f;
+    }
+    if (a.personalidad == dinamico)
+    {
+        for (int i = 0; i < 2; ++i)
+        {
+            const auto& b = a.din.b[(size_t) i];
+            const float db = gDin != nullptr ? gDin[i] : b.rangoDb;
+            {
+                auto& bq = sumar();
+                if (std::abs (db) > 0.01f)
+                    bq.pico (sr, b.hz, b.q, db);
+            }
+        }
+        return f;
+    }
 
     if (a.personalidad == lampara)
     {
         const auto& l = a.lam;
         const float fg = paso (0, l.gravesPaso);
-        if (l.realce > 0.01f)
-            sumar().estanteGrave (sr, fg * 1.5f, l.realce * kDbRealce, 0.6);
+        {
+            auto& bq = sumar();
+            if (l.realce > 0.01f)
+                bq.estanteGrave (sr, fg * 1.5f, l.realce * kDbRealce, 0.6);
+        }
         // "Atenuar" corta más arriba: con los dos a la vez sube el fondo y queda un pozo
         // entre 150 y 250 Hz (con 60 Hz), donde suele estar el barro.
-        if (l.atenuar > 0.01f)
-            sumar().estanteGrave (sr, fg * 4.0f, -l.atenuar * kDbAtenuar, 0.6);
-        if (std::abs (l.mediosDb) > 0.01f)
-            sumar().pico (sr, paso (1, l.mediosPaso), 0.7, l.mediosDb);
-        if (l.aire > 0.01f)
-            sumar().pico (sr, paso (2, l.airePaso), 0.6, l.aire * kDbAire);
-        if (l.suavizar > 0.01f)
-            sumar().estanteAgudo (sr, 10000.0, -l.suavizar * kDbSuavizar, 0.6);
+        {
+            auto& bq = sumar();
+            if (l.atenuar > 0.01f)
+                bq.estanteGrave (sr, fg * 4.0f, -l.atenuar * kDbAtenuar, 0.6);
+        }
+        {
+            auto& bq = sumar();
+            if (std::abs (l.mediosDb) > 0.01f)
+                bq.pico (sr, paso (1, l.mediosPaso), 0.7, l.mediosDb);
+        }
+        {
+            auto& bq = sumar();
+            if (l.aire > 0.01f)
+                bq.pico (sr, paso (2, l.airePaso), 0.6, l.aire * kDbAire);
+        }
+        {
+            auto& bq = sumar();
+            if (l.suavizar > 0.01f)
+                bq.estanteAgudo (sr, 10000.0, -l.suavizar * kDbSuavizar, 0.6);
+        }
     }
     else
     {
         const auto& c = a.con;
-        if (c.pasaAltosHz > 20.5f)
-            sumar().pasaAltos (sr, c.pasaAltosHz);
-        if (std::abs (c.gravesDb) > 0.01f)
-            sumar().estanteGrave (sr, c.gravesHz, c.gravesDb);
-        if (std::abs (c.mgDb) > 0.01f)
-            sumar().pico (sr, c.mgHz, qProporcional (c.mgQ, c.mgDb), c.mgDb);
-        if (std::abs (c.maDb) > 0.01f)
-            sumar().pico (sr, c.maHz, qProporcional (c.maQ, c.maDb), c.maDb);
-        if (std::abs (c.agudosDb) > 0.01f)
-            sumar().estanteAgudo (sr, c.agudosHz, c.agudosDb);
+        {
+            auto& bq = sumar();
+            if (c.pasaAltosHz > 20.5f)
+                bq.pasaAltos (sr, c.pasaAltosHz);
+        }
+        {
+            auto& bq = sumar();
+            if (std::abs (c.gravesDb) > 0.01f)
+                bq.estanteGrave (sr, c.gravesHz, c.gravesDb);
+        }
+        {
+            auto& bq = sumar();
+            if (std::abs (c.mgDb) > 0.01f)
+                bq.pico (sr, c.mgHz, qProporcional (c.mgQ, c.mgDb), c.mgDb);
+        }
+        {
+            auto& bq = sumar();
+            if (std::abs (c.maDb) > 0.01f)
+                bq.pico (sr, c.maHz, qProporcional (c.maQ, c.maDb), c.maDb);
+        }
+        {
+            auto& bq = sumar();
+            if (std::abs (c.agudosDb) > 0.01f)
+                bq.estanteAgudo (sr, c.agudosHz, c.agudosDb);
+        }
     }
     return f;
 }
@@ -128,6 +222,9 @@ enum Id
     idEncendido = 0, idTipo,
     idLamGrHz, idLamRealce, idLamAtenuar, idLamMeHz, idLamMeDb, idLamAiHz, idLamAire, idLamSuavizar, idLamCalor, idLamSalida,
     idConPa, idConGrHz, idConGrDb, idConMgHz, idConMgDb, idConMgQ, idConMaHz, idConMaDb, idConMaQ, idConAgHz, idConAgDb, idConMordida, idConSalida,
+    idGra0, idGraSalida = idGra0 + kBandasGrafico,
+    idDigPa, idDigPb, idDig1Hz, idDigFin = idDig1Hz + 9,
+    idDin1Hz = idDigFin, idDinAtaque = idDin1Hz + 8, idDinRelajo,
     cantidadIds
 };
 
@@ -135,6 +232,9 @@ const char* const kIds[] = {
     "eq_on", "eq_tipo",
     "lam_gr_hz", "lam_gr_realce", "lam_gr_atenuar", "lam_me_hz", "lam_me_db", "lam_ai_hz", "lam_ai_realce", "lam_suavizar", "lam_calor", "lam_salida",
     "con_pa_hz", "con_gr_hz", "con_gr_db", "con_mg_hz", "con_mg_db", "con_mg_q", "con_ma_hz", "con_ma_db", "con_ma_q", "con_ag_hz", "con_ag_db", "con_mordida", "con_salida",
+    "gra_31", "gra_63", "gra_125", "gra_250", "gra_500", "gra_1k", "gra_2k", "gra_4k", "gra_8k", "gra_16k", "gra_salida",
+    "dig_pa_hz", "dig_pb_hz", "dig_1_hz", "dig_1_db", "dig_1_q", "dig_2_hz", "dig_2_db", "dig_2_q", "dig_3_hz", "dig_3_db", "dig_3_q",
+    "din_1_hz", "din_1_q", "din_1_umbral", "din_1_rango", "din_2_hz", "din_2_q", "din_2_umbral", "din_2_rango", "din_ataque", "din_relajo",
 };
 static_assert (std::size (kIds) == cantidadIds);
 
@@ -174,7 +274,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout crearParametros()
 
     l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { kIds[idEncendido], 1 }, T ("EQ encendido"), true));
     l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { kIds[idTipo], 1 }, T ("EQ personalidad"),
-                                                         juce::StringArray { T ("Lámpara"), T ("Consola") }, 0));
+                                                         juce::StringArray { T ("Lámpara"), T ("Consola"), T ("Gráfico"), T ("Digital"), T ("Dinámico") }, 0));
 
     // Lámpara
     l.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { kIds[idLamGrHz], 1 }, T ("Lámpara graves Hz"), textosPasos (pasosGravesLampara()), 2));
@@ -203,6 +303,41 @@ juce::AudioProcessorValueTreeState::ParameterLayout crearParametros()
     l.add (flotante (idConAgDb, T ("Consola agudos"), juce::NormalisableRange<float> (-15.0f, 15.0f, 0.1f), 0.0f, txtDb));
     l.add (flotante (idConMordida, T ("Consola mordida"), cero10, 0.0f, txtPerilla));
     l.add (flotante (idConSalida, T ("Consola salida"), salida, 0.0f, txtDb));
+
+    // Gráfico
+    const juce::NormalisableRange<float> doce (-12.0f, 12.0f, 0.1f);
+    for (int i = 0; i < kBandasGrafico; ++i)
+        l.add (flotante (idGra0 + i, T ("Gráfico ") + textoHz (frecuenciasGrafico()[(size_t) i]), doce, 0.0f, txtDb));
+    l.add (flotante (idGraSalida, T ("Gráfico salida"), salida, 0.0f, txtDb));
+
+    // Digital
+    l.add (flotante (idDigPa, T ("Digital pasa altos"), rangoHz (20.0f, 1000.0f, 100.0f), 20.0f,
+                     [] (float v) { return v <= 20.5f ? T ("Apagado") : textoHz (v); }));
+    l.add (flotante (idDigPb, T ("Digital pasa bajos"), rangoHz (1000.0f, 20000.0f, 8000.0f), 20000.0f,
+                     [] (float v) { return v >= 19900.0f ? T ("Apagado") : textoHz (v); }));
+    const float defHz[3] = { 250.0f, 1500.0f, 6000.0f };
+    for (int i = 0; i < 3; ++i)
+    {
+        const auto n = T ("Digital ") + juce::String (i + 1);
+        l.add (flotante (idDig1Hz + i * 3, n + " Hz", rangoHz (20.0f, 20000.0f, 1000.0f), defHz[i], txtHz));
+        l.add (flotante (idDig1Hz + i * 3 + 1, n + " dB", juce::NormalisableRange<float> (-18.0f, 18.0f, 0.1f), 0.0f, txtDb));
+        l.add (flotante (idDig1Hz + i * 3 + 2, n + " Q", rangoHz (0.2f, 18.0f, 2.0f), 1.0f, txtQ));
+    }
+
+    // Dinámico
+    const float defDin[2] = { 300.0f, 3500.0f };
+    for (int i = 0; i < 2; ++i)
+    {
+        const auto n = T ("Dinámico ") + juce::String (i + 1);
+        l.add (flotante (idDin1Hz + i * 4, n + " Hz", rangoHz (40.0f, 16000.0f, 1500.0f), defDin[i], txtHz));
+        l.add (flotante (idDin1Hz + i * 4 + 1, n + " Q", rangoHz (0.3f, 8.0f, 1.5f), i == 0 ? 1.2f : 2.0f, txtQ));
+        l.add (flotante (idDin1Hz + i * 4 + 2, n + " umbral", juce::NormalisableRange<float> (-60.0f, 0.0f, 0.1f), -30.0f, txtDb));
+        l.add (flotante (idDin1Hz + i * 4 + 3, n + " rango", juce::NormalisableRange<float> (-18.0f, 12.0f, 0.1f), 0.0f, txtDb));
+    }
+    l.add (flotante (idDinAtaque, T ("Dinámico ataque"), rangoHz (0.5f, 100.0f, 10.0f), 5.0f,
+                     [] (float v) { return juce::String (v, v < 10 ? 1 : 0).replaceCharacter ('.', ',') + " ms"; }));
+    l.add (flotante (idDinRelajo, T ("Dinámico relajo"), rangoHz (10.0f, 1000.0f, 120.0f), 120.0f,
+                     [] (float v) { return juce::String (juce::roundToInt (v)) + " ms"; }));
     return l;
 }
 
@@ -220,7 +355,7 @@ Ajustes Lector::leer() const noexcept
     auto f = [this] (int i) { return p[i]->load (std::memory_order_relaxed); };
     auto n = [&] (int i) { return juce::roundToInt (f (i)); };
     a.encendido = f (idEncendido) > 0.5f;
-    a.personalidad = juce::jlimit (0, 1, n (idTipo));
+    a.personalidad = juce::jlimit (0, (int) cantidadPersonalidades - 1, n (idTipo));
     a.lam.gravesPaso = n (idLamGrHz);
     a.lam.realce = f (idLamRealce);
     a.lam.atenuar = f (idLamAtenuar);
@@ -244,6 +379,17 @@ Ajustes Lector::leer() const noexcept
     a.con.agudosDb = f (idConAgDb);
     a.con.mordida = f (idConMordida);
     a.con.salidaDb = f (idConSalida);
+    for (int i = 0; i < kBandasGrafico; ++i)
+        a.gra.db[(size_t) i] = f (idGra0 + i);
+    a.gra.salidaDb = f (idGraSalida);
+    a.dig.pasaAltosHz = f (idDigPa);
+    a.dig.pasaBajosHz = f (idDigPb);
+    for (int i = 0; i < 3; ++i)
+        a.dig.c[(size_t) i] = { f (idDig1Hz + i * 3), f (idDig1Hz + i * 3 + 1), f (idDig1Hz + i * 3 + 2) };
+    for (int i = 0; i < 2; ++i)
+        a.din.b[(size_t) i] = { f (idDin1Hz + i * 4), f (idDin1Hz + i * 4 + 1), f (idDin1Hz + i * 4 + 2), f (idDin1Hz + i * 4 + 3) };
+    a.din.ataqueMs = f (idDinAtaque);
+    a.din.relajoMs = f (idDinRelajo);
     return a;
 }
 
@@ -287,6 +433,26 @@ void escribirTodo (juce::AudioProcessorValueTreeState& v, const Ajustes& a)
     escribir (v, kIds[idConAgDb], a.con.agudosDb);
     escribir (v, kIds[idConMordida], a.con.mordida);
     escribir (v, kIds[idConSalida], a.con.salidaDb);
+    for (int i = 0; i < kBandasGrafico; ++i)
+        escribir (v, kIds[idGra0 + i], a.gra.db[(size_t) i]);
+    escribir (v, kIds[idGraSalida], a.gra.salidaDb);
+    escribir (v, kIds[idDigPa], a.dig.pasaAltosHz);
+    escribir (v, kIds[idDigPb], a.dig.pasaBajosHz);
+    for (int i = 0; i < 3; ++i)
+    {
+        escribir (v, kIds[idDig1Hz + i * 3], a.dig.c[(size_t) i].hz);
+        escribir (v, kIds[idDig1Hz + i * 3 + 1], a.dig.c[(size_t) i].db);
+        escribir (v, kIds[idDig1Hz + i * 3 + 2], a.dig.c[(size_t) i].q);
+    }
+    for (int i = 0; i < 2; ++i)
+    {
+        escribir (v, kIds[idDin1Hz + i * 4], a.din.b[(size_t) i].hz);
+        escribir (v, kIds[idDin1Hz + i * 4 + 1], a.din.b[(size_t) i].q);
+        escribir (v, kIds[idDin1Hz + i * 4 + 2], a.din.b[(size_t) i].umbralDb);
+        escribir (v, kIds[idDin1Hz + i * 4 + 3], a.din.b[(size_t) i].rangoDb);
+    }
+    escribir (v, kIds[idDinAtaque], a.din.ataqueMs);
+    escribir (v, kIds[idDinRelajo], a.din.relajoMs);
 }
 
 // ============================================================================
@@ -330,7 +496,7 @@ Ajustes aplicar (Ajustes a, const Propuesta& p)
     if (! p.activa)
         return a;
     a.encendido = true;
-    a.personalidad = juce::jlimit (0, 1, p.personalidad);
+    a.personalidad = juce::jlimit (0, (int) cantidadPersonalidades - 1, p.personalidad);
     for (auto& m : p.movimientos)
     {
         if (a.personalidad == consola)
@@ -404,14 +570,53 @@ void Motor::reiniciar()
 
 void Motor::recalcular (const Ajustes& a)
 {
-    const auto nuevos = armarFiltros (a, sr);
+    const auto nuevos = armarFiltros (a, sr, a.personalidad == dinamico ? gDinActual.data() : nullptr);
     // Si cambió la forma de la cadena (se prendió o apagó una banda), los estados no sirven.
     if (nuevos.n != filtros.n)
         for (auto& c : estados)
             for (auto& e : c)
                 e.reset();
     filtros = nuevos;
-    ganSalida = desdeDbAGanancia (a.personalidad == consola ? a.con.salidaDb : a.lam.salidaDb);
+    const float sal = a.personalidad == consola ? a.con.salidaDb
+                    : a.personalidad == lampara ? a.lam.salidaDb
+                    : a.personalidad == grafico ? a.gra.salidaDb : 0.0f;
+    ganSalida = desdeDbAGanancia (sal);
+}
+
+bool Motor::detectarDinamico (const juce::AudioBuffer<float>& buffer, int i0, int m) noexcept
+{
+    const auto& d = suave.din;
+    const int ch = std::min (buffer.getNumChannels(), canales);
+    const float kA = (float) std::exp (-(double) m / (std::max (0.1, (double) d.ataqueMs) * 0.001 * sr));
+    const float kR = (float) std::exp (-(double) m / (std::max (1.0, (double) d.relajoMs) * 0.001 * sr));
+    bool cambio = false;
+    for (size_t b = 0; b < 2; ++b)
+    {
+        const auto& banda = d.b[b];
+        detector[b].pasaBanda (sr, banda.hz, banda.q);
+        double e = 0;
+        for (int i = 0; i < m; ++i)
+        {
+            float x = 0;
+            for (int c = 0; c < ch; ++c)
+                x += buffer.getSample (c, i0 + i);
+            x /= (float) std::max (1, ch);
+            const float y = estDetector[b].procesar (detector[b], x);
+            e += (double) y * y;
+        }
+        const float nivel = aDb (e / std::max (1, m));
+        envDin[b] = nivel > envDin[b] ? nivel + (envDin[b] - nivel) * kA : nivel + (envDin[b] - nivel) * kR;
+        const float sobra = std::max (0.0f, envDin[b] - banda.umbralDb);
+        const float g = banda.rangoDb < 0 ? -std::min (-banda.rangoDb, sobra * 0.6f)
+                                          : std::min (banda.rangoDb, sobra * 0.6f);
+        if (std::abs (g - gDinActual[b]) > 0.02f)
+        {
+            gDinActual[b] = g;
+            cambio = true;
+        }
+        gDin[b].store (g, std::memory_order_relaxed);
+    }
+    return cambio;
 }
 
 void Motor::procesar (juce::AudioBuffer<float>& buffer, const Ajustes& pedido) noexcept
@@ -485,11 +690,26 @@ void Motor::procesar (juce::AudioBuffer<float>& buffer, const Ajustes& pedido) n
         seguir (s.con.agudosDb, p.con.agudosDb, cambio);
         seguir (s.con.mordida, p.con.mordida, cambio);
         seguir (s.con.salidaDb, p.con.salidaDb, cambio);
+        for (int b = 0; b < kBandasGrafico; ++b)
+            seguir (s.gra.db[(size_t) b], p.gra.db[(size_t) b], cambio);
+        seguir (s.gra.salidaDb, p.gra.salidaDb, cambio);
+        seguir (s.dig.pasaAltosHz, p.dig.pasaAltosHz, cambio);
+        seguir (s.dig.pasaBajosHz, p.dig.pasaBajosHz, cambio);
+        for (size_t b = 0; b < 3; ++b)
+        {
+            seguir (s.dig.c[b].hz, p.dig.c[b].hz, cambio);
+            seguir (s.dig.c[b].db, p.dig.c[b].db, cambio);
+            seguir (s.dig.c[b].q, p.dig.c[b].q, cambio);
+        }
+        s.din = p.din; // el Dinámico ya se mueve suave por su detector
+
+        if (s.personalidad == dinamico)
+            cambio = detectarDinamico (buffer, i0, std::min (kSub, n - i0)) || cambio;
         if (cambio)
             recalcular (s);
 
         const int m = std::min (kSub, n - i0);
-        const float drive = esConsola ? s.con.mordida : s.lam.calor;
+        const float drive = esConsola ? s.con.mordida : (s.personalidad == lampara ? s.lam.calor : 0.0f);
         const bool saturar = drive > 0.01f;
 
         // Lámpara: válvula asimétrica (pares). Consola: transformador simétrico (impares).

@@ -176,8 +176,8 @@ VictimaEditor::VictimaEditor (VictimaProcessor& p)
 
     proc.addChangeListener (this);
     setResizable (true, true);
-    setResizeLimits (880, 700, 2400, 1400);
-    setSize (980, 820);
+    setResizeLimits (960, 760, 2400, 1400);
+    setSize (1000, 860);
     sincronizar();
     startTimerHz (30);
 }

@@ -218,4 +218,99 @@ Dinamica::Informe Dinamica::informe (const CodigoPenal& codigo) const
     return r;
 }
 
+Dinamica::Propuesta Dinamica::proponer (const Informe& in, cadena::Ajustes a)
+{
+    Propuesta p;
+    if (in.total.estado == Estado::sinDatos || in.segundosVoz < 4.0)
+    {
+        p.texto = T ("Todavía no escuché suficiente voz para proponer una cadena. Dale play.");
+        return p;
+    }
+    p.lista = true;
+    const auto& t = in.total;
+    const float objetivo = 0.5f * (t.minDb + t.maxDb);
+    juce::StringArray partes;
+
+    // Compresor
+    int peorBanda = -1;
+    float peorExceso = 0;
+    for (int b = 0; b < kBandas; ++b)
+    {
+        const auto& l = in.banda[(size_t) b];
+        if (l.estado == Estado::salta && l.frenteAlTotalDb > 4.0f && l.rangoDb - l.maxDb > peorExceso)
+        {
+            peorExceso = l.rangoDb - l.maxDb;
+            peorBanda = b;
+        }
+    }
+    auto& c = a.comp;
+    c.mezcla = 100;
+    if (t.estado == Estado::aplastada)
+    {
+        c.encendido = false;
+        partes.add (T ("sin compresor: la voz ya llega aplastada (aflojá lo que tengas antes)"));
+    }
+    else if (t.estado == Estado::salta)
+    {
+        c.encendido = true;
+        c.modelo = cadena::vca;
+        c.foco = cadena::focoToda;
+        c.ratio = std::round (juce::jlimit (2.0f, 6.0f, t.rangoDb / std::max (1.0f, objetivo)) * 2.0f) / 2.0f;
+        c.umbralDb = std::round (0.5f * (t.p10 + t.p95));
+        c.ataqueMs = 10;
+        c.relajoMs = 120;
+        c.gananciaDb = std::round (0.5f * (t.p95 - c.umbralDb) * (1.0f - 1.0f / c.ratio) * 2.0f) / 2.0f;
+        partes.add (T ("compresor VCA ") + juce::String (c.ratio, 1).replaceCharacter ('.', ',') + T (":1 en ") + textoDb (c.umbralDb));
+    }
+    else if (peorBanda >= 0)
+    {
+        const auto& l = in.banda[(size_t) peorBanda];
+        c.encendido = true;
+        c.modelo = cadena::vca;
+        c.foco = peorBanda + 1; // los focos siguen el orden de las bandas
+        c.ratio = 3;
+        c.umbralDb = std::round (0.5f * (l.p10 + l.p95));
+        c.ataqueMs = 5;
+        c.relajoMs = 80;
+        c.gananciaDb = 0;
+        partes.add (T ("compresor sólo en ") + cadena::nombreFoco (c.foco).toLowerCase() + T (", 3:1 en ") + textoDb (c.umbralDb));
+    }
+    else
+    {
+        // En regla: un óptico suave que la pega sin que se note.
+        c.encendido = true;
+        c.modelo = cadena::optico;
+        c.foco = cadena::focoToda;
+        c.ratio = 2;
+        c.umbralDb = std::round (t.p95 - 4.0f);
+        c.ataqueMs = 20;
+        c.relajoMs = 150;
+        c.gananciaDb = 1;
+        partes.add (T ("óptico 2:1 suave para pegarla"));
+    }
+
+    // Saturación: un poco de cinta, salvo que ya esté aplastada.
+    a.sat.encendido = t.estado != Estado::aplastada;
+    a.sat.caracter = cadena::cinta;
+    a.sat.drive = 2;
+    a.sat.tonoDb = 0;
+    a.sat.mezcla = 100;
+    a.sat.salidaDb = 0;
+    if (a.sat.encendido)
+        partes.add (T ("un poco de cinta"));
+
+    // Limitador: suave, a −1 dB, sólo para los picos sueltos.
+    a.lim.encendido = true;
+    a.lim.tipo = cadena::limSuave;
+    a.lim.entradaDb = 0;
+    a.lim.techoDb = -1;
+    a.lim.relajoMs = 80;
+    partes.add (T ("limitador suave a −1 dB"));
+
+    p.ajustes = a;
+    p.orden = cadena::ordenPorDefecto();
+    p.texto = T ("EQ → ") + partes.joinIntoString (T (" → ")) + ".";
+    return p;
+}
+
 } // namespace culpable

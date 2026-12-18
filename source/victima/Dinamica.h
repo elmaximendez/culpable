@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../core/Cadena.h"
 #include "../core/Perfiles.h"
 
 /*  Dinámica por banda: mide, mientras suena la voz, cuánto se mueve el nivel en
@@ -48,6 +49,17 @@ public:
         double segundosVoz = 0;
         juce::String texto;
     };
+
+    /** La cadena que propone Culpable para esta voz, según cómo se mueve antes de la
+        cadena (informe de la entrada). */
+    struct Propuesta
+    {
+        bool lista = false;
+        cadena::Ajustes ajustes;
+        cadena::Orden orden = cadena::ordenPorDefecto();
+        juce::String texto;
+    };
+    static Propuesta proponer (const Informe& entrada, cadena::Ajustes actual);
 
     // --- Hilo de audio ----------------------------------------------------------
     void preparar (double sr);

@@ -20,6 +20,8 @@ public:
     void paintOverChildren (juce::Graphics&) override;
     void resized() override;
 
+    EscenaEq& escenaDelCrimen() { return escena; }
+
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override;
