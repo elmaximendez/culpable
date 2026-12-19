@@ -159,21 +159,32 @@ bool DetectiveEditor::keyPressed (const juce::KeyPress& k)
 
 void DetectiveEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (color::fondo);
+    ambiente.dibujar (g, getLocalBounds());
 
     auto cab = getLocalBounds().removeFromTop (60).toFloat();
-    g.setColour (color::pared);
-    g.fillRect (cab);
-    g.setColour (color::rojo);
+    dibujarBarra (g, cab, true);
     g.setFont (titulo (30.0f));
-    g.drawText ("CULPABLE", cab.reduced (18.0f, 0.0f), juce::Justification::centredLeft);
+    textoConHalo (g, "CULPABLE", cab.reduced (18.0f, 0.0f).removeFromLeft (180.0f), juce::Justification::centredLeft, color::rojo);
     g.setColour (color::tiza);
     g.setFont (maquina (15.0f, true));
     g.drawText (T ("DETECTIVE · master"), cab.reduced (18.0f, 0.0f).withTrimmedLeft (178.0f), juce::Justification::centredLeft);
-    g.setColour (testigos > 0 ? color::verde : color::gris);
-    g.setFont (maquina (12.0f, true));
-    g.drawText (juce::String (testigos) + (testigos == 1 ? T (" testigo conectado") : T (" testigos conectados")),
-                cab.reduced (18.0f, 0.0f).withTrimmedLeft (420.0f).removeFromLeft (220.0f), juce::Justification::centredLeft);
+    {
+        // Lucecita de "testigos conectados"
+        auto zona = cab.reduced (18.0f, 0.0f).withTrimmedLeft (420.0f).removeFromLeft (240.0f);
+        auto led = zona.removeFromLeft (12.0f).withSizeKeepingCentre (8.0f, 8.0f);
+        zona.removeFromLeft (8.0f);
+        const auto c = testigos > 0 ? color::verde : color::gris;
+        if (testigos > 0)
+            charcoDeLuz (g, led.expanded (10.0f), led.getCentre(), 10.0f, c.brighter (0.4f), 0.5f);
+        g.setColour (c.brighter (testigos > 0 ? 0.3f : 0.0f));
+        g.fillEllipse (led);
+        g.setColour (juce::Colours::white.withAlpha (0.5f));
+        g.fillEllipse (led.reduced (2.5f).translated (-0.8f, -0.8f));
+        g.setColour (c);
+        g.setFont (maquina (12.0f, true));
+        g.drawText (juce::String (testigos) + (testigos == 1 ? T (" testigo conectado") : T (" testigos conectados")),
+                    zona, juce::Justification::centredLeft);
+    }
 
     dibujarEscena (g, zonaEscena.toFloat());
     dibujarForense (g, zonaForense.toFloat());
@@ -183,14 +194,17 @@ void DetectiveEditor::paint (juce::Graphics& g)
                                                                             : T ("INFORME"));
 
     auto pie = getLocalBounds().removeFromBottom (58).toFloat();
-    g.setColour (color::pared);
-    g.fillRect (pie);
+    dibujarBarra (g, pie, false);
 }
 
 void DetectiveEditor::dibujarEscena (juce::Graphics& g, juce::Rectangle<float> r)
 {
+    sombraSuave (g, r, 12.0f, 0.5f, 5.0f);
     g.setColour (juce::Colour (0xff101114));
     g.fillRect (r);
+    // Luz fría de linterna sobre la escena
+    charcoDeLuz (g, r, { r.getX() + r.getWidth() * 0.4f, r.getY() + r.getHeight() * 0.35f }, r.getWidth() * 0.6f,
+                 luz::fria, 0.08f);
 
     const auto picos = proc.escena();
     const auto& v = proc.veredicto();
@@ -207,10 +221,18 @@ void DetectiveEditor::dibujarEscena (juce::Graphics& g, juce::Rectangle<float> r
     auto onda = r.reduced (26.0f);
     if (! picos.empty())
     {
-        g.setColour (color::tiza.withAlpha (0.85f));
         const float ancho = onda.getWidth() / (float) picos.size();
         float maximo = 1.0e-4f;
         for (auto p : picos) maximo = std::max (maximo, p);
+        // Primero un halo tenue, después la onda: parece iluminada desde adentro.
+        g.setColour (luz::fria.withAlpha (0.10f));
+        for (size_t i = 0; i < picos.size(); ++i)
+        {
+            const float h = picos[i] / maximo * onda.getHeight() * 0.48f + 3.0f;
+            g.fillRect (onda.getX() + (float) i * ancho - 1.5f, onda.getCentreY() - h, ancho + 3.0f, 2.0f * h);
+        }
+        juce::ColourGradient tono (color::tiza, 0.0f, onda.getY(), color::tiza.withAlpha (0.75f), 0.0f, onda.getCentreY(), true);
+        g.setGradientFill (tono);
         for (size_t i = 0; i < picos.size(); ++i)
         {
             const float h = picos[i] / maximo * onda.getHeight() * 0.48f;
@@ -223,8 +245,11 @@ void DetectiveEditor::dibujarEscena (juce::Graphics& g, juce::Rectangle<float> r
     const auto etiqueta = T ("Evidencia #") + juce::String (proc.numeroEvidencia()).paddedLeft ('0', 2)
                         + (v.ok ? T (" · ") + formatoTiempoMs ((double) v.posFin / v.sampleRate) : juce::String());
     auto e = juce::Rectangle<float> (r.getRight() - 250.0f, r.getY() + 24.0f, 220.0f, 24.0f);
+    g.setColour (juce::Colours::black.withAlpha (0.35f));
+    g.fillRect (e.translated (0.0f, 3.0f).expanded (1.0f));
     g.setColour (juce::Colours::white);
     g.fillRect (e);
+    sombrear (g, e, 0.0f, 0.7f);
     g.setColour (color::tinta);
     g.setFont (maquina (12.0f, true));
     g.drawText (etiqueta, e, juce::Justification::centred);
@@ -232,8 +257,14 @@ void DetectiveEditor::dibujarEscena (juce::Graphics& g, juce::Rectangle<float> r
 
 void DetectiveEditor::dibujarForense (juce::Graphics& g, juce::Rectangle<float> r)
 {
+    sombraSuave (g, r, 12.0f, 0.5f, 5.0f);
     g.setColour (juce::Colour (0xff0c1a14));
     g.fillRect (r);
+    // Pantalla de fósforo: brilla en el centro, se apaga en los bordes, con líneas de barrido
+    charcoDeLuz (g, r, r.getCentre(), r.getWidth() * 0.6f, color::verde, 0.10f);
+    g.setColour (juce::Colours::black.withAlpha (0.16f));
+    for (float y = r.getY() + 1.0f; y < r.getBottom(); y += 3.0f)
+        g.drawHorizontalLine ((int) y, r.getX(), r.getRight());
     g.setColour (color::verde.withAlpha (0.25f));
     g.drawRect (r, 1.0f);
 
@@ -280,7 +311,12 @@ void DetectiveEditor::dibujarForense (juce::Graphics& g, juce::Rectangle<float> 
         if (primero) { p.startNewSubPath (x, y); primero = false; }
         else p.lineTo (x, y);
     }
-    g.setColour (color::verde);
+    // Fósforo: trazos anchos y tenues debajo del trazo fino
+    g.setColour (color::verde.withAlpha (0.08f));
+    g.strokePath (p, juce::PathStrokeType (7.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour (color::verde.withAlpha (0.18f));
+    g.strokePath (p, juce::PathStrokeType (3.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    g.setColour (color::verde.brighter (0.35f));
     g.strokePath (p, juce::PathStrokeType (1.4f));
 
     if (fScan < 1.0f)
@@ -290,9 +326,8 @@ void DetectiveEditor::dibujarForense (juce::Graphics& g, juce::Rectangle<float> 
     }
     else if (fZoom > 0.0f && fZoom < 1.0f)
     {
-        g.setColour (color::verde);
         g.setFont (maquina (18.0f, true));
-        g.drawText ("ENHANCE", area, juce::Justification::centred);
+        textoConHalo (g, "ENHANCE", area, juce::Justification::centred, color::verde.brighter (0.3f), 0.2f);
     }
     if (fZoom >= 1.0f)
     {
@@ -304,8 +339,10 @@ void DetectiveEditor::dibujarForense (juce::Graphics& g, juce::Rectangle<float> 
 
 void DetectiveEditor::dibujarRueda (juce::Graphics& g, juce::Rectangle<float> r)
 {
-    // Pared de alturas
-    g.setColour (color::pared);
+    // Pared de alturas, en penumbra
+    sombraSuave (g, r, 12.0f, 0.5f, 5.0f);
+    g.setGradientFill (juce::ColourGradient (color::pared.darker (0.25f), 0.0f, r.getY(),
+                                             color::pared.darker (0.05f), 0.0f, r.getBottom(), false));
     g.fillRect (r);
     g.setColour (color::tiza.withAlpha (0.12f));
     g.setFont (maquina (10.0f));
@@ -341,11 +378,38 @@ void DetectiveEditor::dibujarRueda (juce::Graphics& g, juce::Rectangle<float> r)
         const float paso = culpable ? 16.0f * fSello : 0.0f; // el culpable da un paso al frente
         auto figura = celda.withTrimmedTop (34.0f - paso).withTrimmedBottom (40.0f - paso).withSizeKeepingCentre (std::min (70.0f, celda.getWidth() * 0.7f), celda.getHeight() - 74.0f);
 
+        // Cono de luz desde el techo: el culpable queda bajo el foco más fuerte.
+        {
+            const float fuerza = (coartada ? 0.35f : culpable ? 0.6f + 0.6f * fSello : 0.6f) * aparece;
+            const float arriba = r.getY() + 2.0f;
+            const float piso = celda.getBottom() - 18.0f;
+            const float anchoArriba = 14.0f, anchoAbajo = celda.getWidth() * 0.95f;
+            juce::Path cono;
+            cono.startNewSubPath (celda.getCentreX() - anchoArriba * 0.5f, arriba);
+            cono.lineTo (celda.getCentreX() + anchoArriba * 0.5f, arriba);
+            cono.lineTo (celda.getCentreX() + anchoAbajo * 0.5f, piso);
+            cono.lineTo (celda.getCentreX() - anchoAbajo * 0.5f, piso);
+            cono.closeSubPath();
+            g.setGradientFill (juce::ColourGradient (luz::calida.withAlpha (0.20f * fuerza), celda.getCentreX(), arriba,
+                                                     luz::calida.withAlpha (0.03f * fuerza), celda.getCentreX(), piso, false));
+            g.fillPath (cono);
+            // Charco en el piso
+            auto charco = juce::Rectangle<float> (anchoAbajo, 22.0f).withCentre ({ celda.getCentreX(), piso });
+            g.setGradientFill (juce::ColourGradient (luz::calida.withAlpha (0.22f * fuerza), charco.getCentre(),
+                                                     luz::calida.withAlpha (0.0f), { charco.getRight(), charco.getCentreY() }, true));
+            g.fillEllipse (charco);
+            // Lamparita
+            g.setColour (luz::calida.withAlpha (0.8f * fuerza));
+            g.fillRoundedRectangle (juce::Rectangle<float> (anchoArriba + 6.0f, 4.0f).withCentre ({ celda.getCentreX(), arriba + 1.0f }), 2.0f);
+        }
+
         const auto col = coartada ? color::gris.withAlpha (0.35f)
                        : culpable ? color::tiza
                                   : color::tiza.withAlpha (0.65f);
-        g.setColour (col.withMultipliedAlpha (aparece));
         const float cabeza = figura.getWidth() * 0.42f;
+        // Iluminada desde arriba: hombros claros, piernas en sombra
+        g.setGradientFill (juce::ColourGradient (col.withMultipliedAlpha (aparece), 0.0f, figura.getY(),
+                                                 col.darker (0.55f).withMultipliedAlpha (aparece), 0.0f, figura.getBottom(), false));
         g.fillEllipse (figura.getCentreX() - cabeza / 2, figura.getY(), cabeza, cabeza);
         g.fillRoundedRectangle (figura.withTrimmedTop (cabeza + 4.0f), 10.0f);
 

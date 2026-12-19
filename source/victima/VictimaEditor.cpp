@@ -303,15 +303,13 @@ void VictimaEditor::timerCallback()
 
 void VictimaEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (color::fondo);
+    ambiente.dibujar (g, getLocalBounds());
 
     // Cabecera
     auto cab = getLocalBounds().removeFromTop (kCabecera).toFloat();
-    g.setColour (color::pared);
-    g.fillRect (cab);
-    g.setColour (color::rojo);
+    dibujarBarra (g, cab, true);
     g.setFont (titulo (30.0f));
-    g.drawText ("CULPABLE", cab.reduced (18.0f, 0.0f).removeFromLeft (180.0f), juce::Justification::centredLeft);
+    textoConHalo (g, "CULPABLE", cab.reduced (18.0f, 0.0f).removeFromLeft (180.0f), juce::Justification::centredLeft, color::rojo);
     g.setColour (color::tiza);
     g.setFont (maquina (15.0f, true));
     g.drawText (T ("VÍCTIMA · voz principal"), cab.reduced (18.0f, 0.0f).withTrimmedLeft (178.0f).removeFromLeft (230.0f),
@@ -332,8 +330,10 @@ void VictimaEditor::paint (juce::Graphics& g)
     if (proc.evidenciaAlterada())
     {
         auto banda = juce::Rectangle<float> ((float) sala.getX(), (float) sala.getY() - 46.0f, (float) sala.getWidth(), 38.0f);
+        resplandor (g, banda, color::cinta, 14.0f, 0.22f);
         g.setColour (color::cinta);
         g.fillRect (banda);
+        sombrear (g, banda, 0.0f, 0.8f);
         g.setColour (color::tinta);
         g.setFont (maquina (14.0f, true));
         g.drawText (T ("EVIDENCIA ALTERADA. La voz cambió desde el análisis."), banda.reduced (14.0f, 0.0f), juce::Justification::centredLeft);
@@ -341,8 +341,7 @@ void VictimaEditor::paint (juce::Graphics& g)
 
     // Pie
     auto pie = getLocalBounds().removeFromBottom (kPie).toFloat();
-    g.setColour (color::pared);
-    g.fillRect (pie);
+    dibujarBarra (g, pie, false);
     g.setColour (color::gris);
     g.setFont (maquina (11.0f, true));
     g.drawText (T ("APELAR"), pie.withTrimmedLeft ((float) apelarAntes.getX() - 60.0f).removeFromLeft (56.0f), juce::Justification::centredRight);

@@ -42,6 +42,7 @@ private:
 
     VictimaProcessor& proc;
     estilo::LookAndFeel laf;
+    estilo::Ambiente ambiente;
     juce::TooltipWindow tooltips { this, 600 };
 
     estilo::Plaquita plaquita;

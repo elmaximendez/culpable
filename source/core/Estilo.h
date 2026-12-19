@@ -54,6 +54,53 @@ public:
                            juce::Slider::SliderStyle, juce::Slider&) override;
 };
 
+/*  Iluminación suave. La escena tiene una sola fuente de luz: una lámpara cálida
+    arriba, un poco a la izquierda del centro. Todo lo que está "sobre la mesa"
+    (papeles, bolsas, botones) está más claro arriba que abajo y proyecta una
+    sombra difusa hacia abajo. */
+namespace luz
+{
+const juce::Colour calida { 0xffffd9a0 };
+const juce::Colour fria { 0xffbfd8ff };
+} // namespace luz
+
+/** Fondo de la ventana con la luz de la lámpara, viñeta y un poco de grano.
+    Se calcula una vez por tamaño y después sólo se copia. */
+class Ambiente
+{
+public:
+    /** Posición de la lámpara, relativa al área (x, y entre 0 y 1). */
+    juce::Point<float> lampara { 0.42f, -0.1f };
+    float intensidad = 1.0f;
+
+    void dibujar (juce::Graphics& g, juce::Rectangle<int> area);
+
+private:
+    juce::Image cache;
+    juce::Rectangle<int> areaCache;
+    float escalaCache = 0.0f;
+};
+
+/** Sombra difusa debajo de un rectángulo (la luz viene de arriba). */
+void sombraSuave (juce::Graphics& g, juce::Rectangle<float> r, float radio = 10.0f, float alfa = 0.5f, float caida = 4.0f);
+
+/** Sombreado de una superficie iluminada desde arriba: brillo arriba, penumbra abajo y un filo de luz. */
+void sombrear (juce::Graphics& g, juce::Rectangle<float> r, float esquina = 0.0f, float intensidad = 1.0f);
+
+/** Halo de luz alrededor de un rectángulo (botones encendidos, selección). */
+void resplandor (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c, float radio = 10.0f, float alfa = 0.35f);
+
+/** Charco de luz: gradiente radial que se apaga hacia los bordes. */
+void charcoDeLuz (juce::Graphics& g, juce::Rectangle<float> zona, juce::Point<float> centro, float radio,
+                  juce::Colour c, float alfa);
+
+/** Texto con un halo suave de su propio color. */
+void textoConHalo (juce::Graphics& g, const juce::String& texto, juce::Rectangle<float> r, juce::Justification j,
+                   juce::Colour c, float halo = 0.14f);
+
+/** Barra de cabecera o de pie, con su sombra sobre el contenido. */
+void dibujarBarra (juce::Graphics& g, juce::Rectangle<float> r, bool esCabecera);
+
 /** Cinta amarilla de "no pasar" alrededor de un rectángulo. */
 void dibujarCinta (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& texto, float grosor = 16.0f);
 

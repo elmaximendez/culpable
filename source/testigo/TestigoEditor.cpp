@@ -65,12 +65,14 @@ void TestigoEditor::sincronizar()
 
 void TestigoEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (color::fondo);
+    ambiente.dibujar (g, getLocalBounds());
     auto r = getLocalBounds().toFloat().reduced (8.0f);
 
     // Plaquita de identificación
+    sombraSuave (g, r.reduced (2.0f), 8.0f, 0.6f, 3.0f);
     g.setColour (color::manila);
     g.fillRoundedRectangle (r, 6.0f);
+    sombrear (g, r, 6.0f, 1.0f);
     g.setColour (color::manilaOscuro);
     g.drawRoundedRectangle (r, 6.0f, 2.0f);
 
@@ -84,11 +86,21 @@ void TestigoEditor::paint (juce::Graphics& g)
                 juce::Justification::topRight);
 
     // Medidor
-    g.setColour (color::tinta.withAlpha (0.2f));
-    g.fillRect (medidor);
+    const auto m = medidor.toFloat();
+    g.setColour (color::tinta.withAlpha (0.25f));
+    g.fillRoundedRectangle (m, 2.0f);
+    g.setColour (juce::Colours::black.withAlpha (0.2f));
+    g.drawHorizontalLine ((int) m.getY(), m.getX(), m.getRight());
     const float n = juce::jlimit (0.0f, 1.0f, (proc.nivelDb() + 60.0f) / 60.0f);
-    g.setColour (n > 0.95f ? color::rojo : color::verde);
-    g.fillRect (medidor.toFloat().withWidth ((float) medidor.getWidth() * n));
+    const auto c = n > 0.95f ? color::rojo : color::verde;
+    const auto lleno = m.withWidth (m.getWidth() * n);
+    if (n > 0.0f)
+    {
+        g.setColour (c.withAlpha (0.25f));
+        g.fillRoundedRectangle (lleno.expanded (1.5f), 3.0f);
+        g.setGradientFill (juce::ColourGradient (c.brighter (0.45f), 0.0f, lleno.getY(), c, 0.0f, lleno.getBottom(), false));
+        g.fillRoundedRectangle (lleno, 2.0f);
+    }
 
     // Sentencia
     auto s = getLocalBounds().reduced (20, 0).withTop (130).withHeight (20).toFloat();

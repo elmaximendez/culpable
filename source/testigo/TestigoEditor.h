@@ -25,6 +25,7 @@ private:
 
     TestigoProcessor& proc;
     estilo::LookAndFeel laf;
+    estilo::Ambiente ambiente;
     juce::Label nombre;
     juce::ComboBox posicion;
     juce::TextButton apelar { "Antes" }, anular { "Anular" };

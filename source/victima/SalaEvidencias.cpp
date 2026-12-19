@@ -47,18 +47,39 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto& e = sala.proc.evidencias()[(size_t) indice];
-        auto r = getLocalBounds().toFloat().reduced (3.0f);
+        auto r = getLocalBounds().toFloat().reduced (5.0f, 3.0f).withTrimmedBottom (4.0f);
         const bool sel = sala.seleccion.count (indice) > 0;
 
+        // Sombra difusa sobre la mesa (o halo amarillo si está seleccionada)
+        if (sel)
+            resplandor (g, r, color::cinta, 7.0f, 0.55f);
+        else
+            sombraSuave (g, r.reduced (2.0f, 0.0f), 7.0f, 0.55f, 3.0f);
+
         // Bolsa de plástico con cierre rojo
-        g.setColour (juce::Colours::black.withAlpha (0.35f));
-        g.fillRoundedRectangle (r.translated (3, 3), 4.0f);
-        g.setColour (juce::Colour (0xffeef0f2).withAlpha (0.92f));
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xfff7f8f9), r.getX(), r.getY(),
+                                                 juce::Colour (0xffd9dce0), r.getX(), r.getBottom(), false));
         g.fillRoundedRectangle (r, 4.0f);
         g.setColour (color::rojo);
         g.fillRect (r.getX(), r.getY() + 6.0f, r.getWidth(), 4.0f);
-        g.setColour (sel ? color::cinta : juce::Colours::black.withAlpha (0.25f));
-        g.drawRoundedRectangle (r, 4.0f, sel ? 3.0f : 1.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.35f));
+        g.drawHorizontalLine ((int) r.getY() + 6, r.getX(), r.getRight());
+
+        // Brillo del plástico: un reflejo en diagonal desde la lámpara
+        {
+            juce::Path reflejo;
+            reflejo.startNewSubPath (r.getX() + 4.0f, r.getY() + 14.0f);
+            reflejo.lineTo (r.getX() + r.getWidth() * 0.55f, r.getY() + 14.0f);
+            reflejo.lineTo (r.getX() + 4.0f, r.getY() + r.getHeight() * 0.42f);
+            reflejo.closeSubPath();
+            g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.55f), r.getX(), r.getY() + 14.0f,
+                                                     juce::Colours::white.withAlpha (0.0f), r.getX() + r.getWidth() * 0.3f,
+                                                     r.getY() + r.getHeight() * 0.25f, false));
+            g.fillPath (reflejo);
+        }
+
+        g.setColour (sel ? color::cinta : juce::Colours::black.withAlpha (0.22f));
+        g.drawRoundedRectangle (r, 4.0f, sel ? 2.0f : 1.0f);
 
         auto t = r.reduced (6.0f).withTrimmedTop (10.0f);
         g.setColour (color::tinta);
@@ -79,7 +100,8 @@ public:
         const auto colorTipo = e.tipo == TipoEvidencia::suave ? juce::Colour (0xff2f6fa3)
                              : e.tipo == TipoEvidencia::dura ? juce::Colour (0xff7a3fa0)
                                                              : juce::Colour (0xffb5651d);
-        g.setColour (colorTipo);
+        g.setGradientFill (juce::ColourGradient (colorTipo.brighter (0.2f), 0.0f, etiqueta.getY(),
+                                                 colorTipo.darker (0.1f), 0.0f, etiqueta.getBottom(), false));
         g.fillRoundedRectangle (etiqueta, 3.0f);
         g.setColour (juce::Colours::white);
         g.setFont (maquina (10.0f, true));
@@ -92,7 +114,9 @@ public:
         g.setColour (juce::Colours::black.withAlpha (0.15f));
         g.fillRect (barra);
         const float peligro = juce::jlimit (0.0f, 1.0f, (e.peligroDb + 6.0f) / 18.0f);
-        g.setColour (juce::Colour::fromHSV (juce::jmap (peligro, 0.33f, 0.0f), 0.8f, 0.85f, 1.0f));
+        const auto colorPeligro = juce::Colour::fromHSV (juce::jmap (peligro, 0.33f, 0.0f), 0.8f, 0.85f, 1.0f);
+        g.setGradientFill (juce::ColourGradient (colorPeligro.brighter (0.3f), 0.0f, barra.getY(),
+                                                 colorPeligro.darker (0.1f), 0.0f, barra.getBottom(), false));
         g.fillRect (barra.withWidth (barra.getWidth() * peligro));
 
         // Valor del fader
@@ -269,11 +293,25 @@ void SalaEvidencias::paint (juce::Graphics& g)
 {
     // Mesa de evidencias
     auto r = getLocalBounds().toFloat();
-    g.setColour (juce::Colour (0xff2b2d31));
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff34363b), r.getX(), r.getY(),
+                                             juce::Colour (0xff222327), r.getX(), r.getBottom(), false));
     g.fillRoundedRectangle (r, 6.0f);
-    g.setColour (juce::Colours::black.withAlpha (0.3f));
+    g.setColour (juce::Colours::black.withAlpha (0.22f));
     for (float y = r.getY() + 12; y < r.getBottom(); y += 22)
         g.drawHorizontalLine ((int) y, r.getX() + 4, r.getRight() - 4);
+
+    // La lámpara cuelga sobre la mesa
+    g.saveState();
+    g.reduceClipRegion (r.toNearestInt());
+    charcoDeLuz (g, r, { r.getCentreX(), r.getY() + r.getHeight() * 0.15f }, std::max (r.getWidth(), r.getHeight()) * 0.65f,
+                 luz::calida, 0.10f);
+    // Bordes hundidos: la mesa está un escalón más abajo que el resto
+    g.setGradientFill (juce::ColourGradient (juce::Colours::black.withAlpha (0.35f), 0.0f, r.getY(),
+                                             juce::Colours::black.withAlpha (0.0f), 0.0f, r.getY() + 12.0f, false));
+    g.fillRect (r.withHeight (12.0f));
+    g.restoreState();
+    g.setColour (juce::Colours::white.withAlpha (0.06f));
+    g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
 
     if (bolsas.isEmpty())
     {

@@ -31,6 +31,7 @@ private:
 
     DetectiveProcessor& proc;
     estilo::LookAndFeel laf;
+    estilo::Ambiente ambiente;
     juce::TooltipWindow tooltips { this, 600 };
 
     juce::TextButton alto { T ("¡ALTO! Analizar los últimos 2 segundos") };
