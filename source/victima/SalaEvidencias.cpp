@@ -7,8 +7,8 @@ using namespace estilo;
 
 namespace
 {
-constexpr int kAnchoBolsa = 104;
-constexpr int kSeparacion = 10;
+constexpr int kAnchoBolsa = 118;
+constexpr int kSeparacion = 8;
 } // namespace
 
 class SalaEvidencias::Bolsa : public juce::Component
@@ -27,6 +27,8 @@ public:
         fader.onValueChange = [this] { sala.moverFader (indice, (float) fader.getValue()); };
         addAndMakeVisible (fader);
 
+        setTono (sola, Tono::normal);
+        setTono (contexto, Tono::suave);
         sola.setButtonText ("Sola");
         contexto.setButtonText ("Contexto");
         sola.setTooltip (T ("Escuchar sólo esta ese (con el transporte parado)"));
@@ -47,77 +49,75 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto& e = sala.proc.evidencias()[(size_t) indice];
-        auto r = getLocalBounds().toFloat().reduced (3.0f);
+        auto r = getLocalBounds().toFloat().reduced (2.0f, 4.0f);
         const bool sel = sala.seleccion.count (indice) > 0;
 
-        // Bolsa de plástico con cierre rojo
-        g.setColour (juce::Colours::black.withAlpha (0.35f));
-        g.fillRoundedRectangle (r.translated (3, 3), 4.0f);
-        g.setColour (juce::Colour (0xffeef0f2).withAlpha (0.92f));
-        g.fillRoundedRectangle (r, 4.0f);
-        g.setColour (color::rojo);
-        g.fillRect (r.getX(), r.getY() + 6.0f, r.getWidth(), 4.0f);
-        g.setColour (sel ? color::cinta : juce::Colours::black.withAlpha (0.25f));
-        g.drawRoundedRectangle (r, 4.0f, sel ? 3.0f : 1.0f);
+        // Tarjeta
+        dibujarTarjeta (g, r, 14.0f);
+        if (sel)
+        {
+            g.setColour (color::azul.withAlpha (temaOscuro() ? 0.14f : 0.06f));
+            g.fillRoundedRectangle (r, 14.0f);
+            g.setColour (color::azul);
+            g.drawRoundedRectangle (r.reduced (1.0f), 13.0f, 2.0f);
+        }
 
-        auto t = r.reduced (6.0f).withTrimmedTop (10.0f);
-        g.setColour (color::tinta);
-        g.setFont (maquina (11.0f, true));
-        g.drawText (T ("EVIDENCIA"), t.removeFromTop (13), juce::Justification::centred);
-        g.setFont (maquina (17.0f, true));
-        g.drawText ("#" + juce::String (e.numero).paddedLeft ('0', 3), t.removeFromTop (20), juce::Justification::centred);
+        auto t = r.reduced (10.0f, 12.0f);
+        g.setColour (color::suave);
+        g.setFont (fuente (11.5f, Peso::medio));
+        g.drawText ("#" + juce::String (e.numero).paddedLeft ('0', 3), t.removeFromTop (15.0f), juce::Justification::centredLeft);
+        g.drawText (formatoTiempo ((double) e.inicio / sala.proc.getSampleRate()), t.withHeight (15.0f).translated (0.0f, -15.0f), juce::Justification::centredRight);
 
-        g.setFont (maquina (12.0f));
-        juce::String palabra = e.palabra.isNotEmpty() ? T ("'") + e.palabra + T ("'")
-                             : e.tipo == TipoEvidencia::aspereza ? T ("vocal larga") : T ("sin letra");
-        g.drawFittedText (palabra, t.removeFromTop (16).toNearestInt(), juce::Justification::centred, 1, 0.7f);
-        g.setFont (maquina (11.0f));
-        g.drawText (formatoTiempo ((double) e.inicio / sala.proc.getSampleRate()), t.removeFromTop (14), juce::Justification::centred);
+        t.removeFromTop (4.0f);
+        const bool conPalabra = e.palabra.isNotEmpty();
+        const juce::String palabra = conPalabra ? e.palabra : e.tipo == TipoEvidencia::aspereza ? T ("vocal larga") : T ("sin letra");
+        g.setColour (conPalabra ? color::texto : color::suave);
+        g.setFont (fuente (conPalabra ? 17.0f : 13.5f, conPalabra ? Peso::semi : Peso::regular));
+        g.drawFittedText (palabra, t.removeFromTop (24.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.6f);
 
         // Tipo
-        auto etiqueta = t.removeFromTop (16).reduced (8.0f, 1.0f);
-        const auto colorTipo = e.tipo == TipoEvidencia::suave ? juce::Colour (0xff2f6fa3)
-                             : e.tipo == TipoEvidencia::dura ? juce::Colour (0xff7a3fa0)
-                                                             : juce::Colour (0xffb5651d);
-        g.setColour (colorTipo);
-        g.fillRoundedRectangle (etiqueta, 3.0f);
-        g.setColour (juce::Colours::white);
-        g.setFont (maquina (10.0f, true));
-        g.drawText (nombreTipo (e.tipo).toUpperCase() + (e.letraConsonante.isNotEmpty() ? " (" + e.letraConsonante + ")" : juce::String()),
-                    etiqueta, juce::Justification::centred);
+        t.removeFromTop (6.0f);
+        const auto colorTipo = e.tipo == TipoEvidencia::suave ? color::azul : e.tipo == TipoEvidencia::dura ? color::violeta : color::naranja;
+        const auto tipo = (e.tipo == TipoEvidencia::suave ? T ("Suave") : e.tipo == TipoEvidencia::dura ? T ("Dura") : T ("Aspereza"))
+                        + (e.letraConsonante.isNotEmpty() ? T (" · ") + e.letraConsonante : juce::String());
+        dibujarEtiqueta (g, { t.getX(), t.getY() + 10.0f }, tipo, colorTipo, false, 20.0f);
+        t.removeFromTop (28.0f);
 
         // Peligrosidad
-        t.removeFromTop (4);
-        auto barra = t.removeFromTop (8).reduced (6.0f, 0.0f);
-        g.setColour (juce::Colours::black.withAlpha (0.15f));
-        g.fillRect (barra);
         const float peligro = juce::jlimit (0.0f, 1.0f, (e.peligroDb + 6.0f) / 18.0f);
-        g.setColour (juce::Colour::fromHSV (juce::jmap (peligro, 0.33f, 0.0f), 0.8f, 0.85f, 1.0f));
-        g.fillRect (barra.withWidth (barra.getWidth() * peligro));
+        auto barra = t.removeFromTop (6.0f);
+        g.setColour (color::superficie2);
+        g.fillRoundedRectangle (barra, 3.0f);
+        g.setColour (peligro > 0.66f ? color::rojo : peligro > 0.33f ? color::naranja : color::verde);
+        g.fillRoundedRectangle (barra.withWidth (std::max (6.0f, barra.getWidth() * peligro)), 3.0f);
+        t.removeFromTop (3.0f);
+        g.setColour (color::suave);
+        g.setFont (fuente (10.5f));
+        g.drawText (T ("peligro"), t.removeFromTop (13.0f), juce::Justification::centredLeft);
 
         // Valor del fader
-        const auto zonaValor = getLocalBounds().toFloat().reduced (8.0f).removeFromBottom (58.0f).removeFromTop (14.0f);
-        g.setColour (e.gananciaDb < -0.05f ? color::rojo : color::gris);
-        g.setFont (maquina (12.0f, true));
-        g.drawText (textoDb (e.gananciaDb), zonaValor, juce::Justification::centred);
+        g.setColour (e.gananciaDb < -0.05f ? color::rojo : color::suave);
+        g.setFont (fuente (14.0f, Peso::semi));
+        g.drawText (textoDb (e.gananciaDb), zonaValor.toFloat(), juce::Justification::centred);
         if (std::abs (e.sugeridaDb) > 0.05f)
         {
-            g.setColour (color::tinta.withAlpha (0.55f));
-            g.setFont (maquina (10.0f));
-            g.drawText (T ("sug. ") + textoDb (e.sugeridaDb), zonaValor.translated (0, -14), juce::Justification::centred);
+            g.setColour (color::suave);
+            g.setFont (fuente (11.0f));
+            g.drawText (T ("sugerida ") + textoDb (e.sugeridaDb), zonaValor.toFloat().translated (0.0f, -15.0f), juce::Justification::centred);
         }
     }
 
     void resized() override
     {
-        auto r = getLocalBounds().reduced (10);
-        r.removeFromTop (128);
-        auto abajo = r.removeFromBottom (44);
-        contexto.setBounds (abajo.removeFromBottom (20));
-        abajo.removeFromBottom (2);
-        sola.setBounds (abajo.removeFromBottom (20));
-        r.removeFromBottom (32);
-        fader.setBounds (r.withSizeKeepingCentre (36, r.getHeight()));
+        auto r = getLocalBounds().reduced (10, 14);
+        r.removeFromTop (118);
+        auto abajo = r.removeFromBottom (60);
+        contexto.setBounds (abajo.removeFromBottom (26));
+        abajo.removeFromBottom (6);
+        sola.setBounds (abajo.removeFromBottom (26));
+        zonaValor = r.removeFromBottom (20);
+        r.removeFromBottom (18);
+        fader.setBounds (r.withSizeKeepingCentre (40, r.getHeight()));
     }
 
     void mouseDown (const juce::MouseEvent& ev) override
@@ -129,6 +129,7 @@ public:
     const int indice;
     juce::Slider fader;
     juce::TextButton sola, contexto;
+    juce::Rectangle<int> zonaValor;
 };
 
 // ============================================================================
@@ -267,32 +268,28 @@ void SalaEvidencias::moverFader (int indice, float nuevoDb)
 
 void SalaEvidencias::paint (juce::Graphics& g)
 {
-    // Mesa de evidencias
+    // La mesa: un panel con luz difusa, como los de la web
     auto r = getLocalBounds().toFloat();
-    g.setColour (juce::Colour (0xff2b2d31));
-    g.fillRoundedRectangle (r, 6.0f);
-    g.setColour (juce::Colours::black.withAlpha (0.3f));
-    for (float y = r.getY() + 12; y < r.getBottom(); y += 22)
-        g.drawHorizontalLine ((int) y, r.getX() + 4, r.getRight() - 4);
+    dibujarAurora (g, r);
 
     if (bolsas.isEmpty())
     {
-        g.setColour (color::gris);
-        g.setFont (maquina (15.0f));
+        g.setColour (color::suave);
+        g.setFont (fuente (14.5f));
         g.drawFittedText (proc.estado() == VictimaProcessor::Estado::casoAbierto
                               ? T ("No hay evidencia de este tipo.")
-                              : T ("La mesa está vacía.\nAbrí el caso y reproducí la toma entera para juntar la evidencia."),
-                          getLocalBounds().reduced (30), juce::Justification::centred, 4);
+                              : T ("La mesa está vacía.\nSeguí los pasos de la izquierda: abrí el caso y reproducí la toma entera."),
+                          getLocalBounds().reduced (40), juce::Justification::centred, 4);
     }
 }
 
 void SalaEvidencias::resized()
 {
-    vista.setBounds (getLocalBounds().reduced (6));
-    const int alto = std::max (300, vista.getHeight() - vista.getScrollBarThickness() - 4);
+    vista.setBounds (getLocalBounds().reduced (12, 10));
+    const int alto = std::max (330, vista.getHeight() - vista.getScrollBarThickness() - 6);
     mesa.setSize (std::max (vista.getWidth(), bolsas.size() * (kAnchoBolsa + kSeparacion) + kSeparacion), alto);
     for (int k = 0; k < bolsas.size(); ++k)
-        bolsas[k]->setBounds (kSeparacion + k * (kAnchoBolsa + kSeparacion), 6, kAnchoBolsa, alto - 12);
+        bolsas[k]->setBounds (kSeparacion + k * (kAnchoBolsa + kSeparacion), 4, kAnchoBolsa, alto - 8);
 }
 
 } // namespace culpable

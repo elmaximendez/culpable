@@ -29,6 +29,18 @@ if(APPLE)
     list(APPEND CULPABLE_FORMATS AU)
 endif()
 
+# Inter (OFL, recursos/fuentes/OFL.txt), la letra de la web, recortada al español y con cifras tabulares
+juce_add_binary_data(CulpableFuentes
+    HEADER_NAME BinaryData.h
+    NAMESPACE BinaryData
+    SOURCES
+        recursos/fuentes/Inter-Regular.ttf
+        recursos/fuentes/Inter-Medium.ttf
+        recursos/fuentes/Inter-SemiBold.ttf)
+if(NOT MSVC)
+    set_target_properties(CulpableFuentes PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()
+
 set(CULPABLE_CORE
     source/core/Comisaria.cpp
     source/core/Estilo.cpp)
@@ -44,7 +56,7 @@ function(culpable_configurar destino)
         target_compile_options(${destino} PRIVATE /utf-8)
     endif()
     target_link_libraries(${destino}
-        PRIVATE juce::juce_audio_utils juce::juce_dsp
+        PRIVATE juce::juce_audio_utils juce::juce_dsp CulpableFuentes
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 endfunction()
 

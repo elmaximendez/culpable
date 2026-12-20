@@ -28,6 +28,9 @@ private:
     std::vector<Caso> casos;
     int seleccionado = -1, desde = 0, cuenta = 0;
     juce::Rectangle<int> zonaLinea, zonaLista, zonaDetalle, zonaSecciones;
+    juce::Rectangle<float> filasLista() const;
+    juce::Rectangle<float> pistaLinea() const;
+    double duracionLinea() const;
 };
 
 /** ¿Qué cambió? → Reconstrucción de los hechos. */
@@ -47,7 +50,7 @@ private:
     juce::TextButton foto { "Sacar foto" }, cambio { T ("¿Qué cambió?") };
     estilo::MaquinaDeEscribir informe;
     std::vector<Cambio> cambios;
-    juce::Rectangle<int> zonaBarras, zonaInforme;
+    juce::Rectangle<int> zonaBarras, zonaInforme, zonaHora;
 };
 
 /** Vista general → Tablero de corcho: las pistas como fotos, con hilo rojo entre las que chocan. */

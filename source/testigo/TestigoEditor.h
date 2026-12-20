@@ -19,8 +19,8 @@ public:
     void resized() override;
 
 private:
-    void changeListenerCallback (juce::ChangeBroadcaster*) override { sincronizar(); }
-    void timerCallback() override { repaint (medidor); }
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { sincronizar(); resized(); }
+    void timerCallback() override;
     void sincronizar();
 
     TestigoProcessor& proc;
@@ -28,7 +28,8 @@ private:
     juce::Label nombre;
     juce::ComboBox posicion;
     juce::TextButton apelar { "Antes" }, anular { "Anular" };
-    juce::Rectangle<int> medidor;
+    juce::Rectangle<int> medidor, zonaSentencia;
+    int versionTemaVista = -1, ticks = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TestigoEditor)
 };

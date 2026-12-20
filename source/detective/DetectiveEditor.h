@@ -24,10 +24,13 @@ private:
     void timerCallback() override;
     void sincronizar();
     void mostrarVista (int v);
+    void cambiarSobrio (bool s);
+    void temaCambiado();
 
     void dibujarEscena (juce::Graphics&, juce::Rectangle<float>);
     void dibujarForense (juce::Graphics&, juce::Rectangle<float>);
     void dibujarRueda (juce::Graphics&, juce::Rectangle<float>);
+    void dibujarVeredicto (juce::Graphics&, juce::Rectangle<float>);
 
     float fase (float desde, float hasta) const;
 
@@ -35,21 +38,24 @@ private:
     estilo::LookAndFeel laf;
     juce::TooltipWindow tooltips { this, 600 };
 
-    juce::TextButton alto { T ("¡ALTO! Analizar los últimos 2 segundos") };
+    juce::TextButton alto { T ("¡ALTO!  Analizar los últimos 2 segundos") };
     juce::ComboBox sintoma, genero;
-    juce::ToggleButton sobrio { "Modo sobrio" };
+    estilo::BotonAjustes ajustesBoton;
+    estilo::Plaquita estadoTestigos;
+    estilo::Segmentos pestanas;
     estilo::MaquinaDeEscribir informe;
     juce::TextButton ejecutar { "Ejecutar sentencia" }, apelarAntes { "Antes" }, apelarDespues { T ("Después") }, deshacer { "Deshacer" };
 
-    std::array<juce::TextButton, 4> pestanas;
     VistaPatrulla vistaPatrulla;
     VistaReconstruccion vistaReconstruccion;
     VistaTablero vistaTablero;
 
-    juce::Rectangle<int> zonaEscena, zonaForense, zonaRueda, zonaInforme;
+    juce::Rectangle<int> zonaAccion, zonaEscena, zonaForense, zonaRueda, zonaVeredicto, zonaPestanas;
     double inicioAnimacion = 0.0;
     int evidenciaVista = 0;
-    int testigos = 0;
+    int testigos = -1;
+    int versionTemaVista = -1;
+    int ticks = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DetectiveEditor)
 };
