@@ -330,15 +330,23 @@ juce::String listaPorcentajes (const Veredicto& v, const juce::String& sufijo)
     ensanchadores con retardo (filtro peine), reverbs muy decorrelacionadas.
     Eso se reparte entre las pistas proyectando, como siempre: Re(S_i S*) − Re(M_i M*),
     con el medio y el lateral de cada pista después de su fader y su paneo. */
-void investigarMono (const Caso& c, Veredicto& v)
-{
-    std::vector<double> gL, gR;
-    gananciasEstereo (c, gL, gR);
-    espectroForense (c, v, true);
+constexpr float kPerdidaGrave = 2.0f;    // una mezcla abierta pero sana pierde menos que esto en mono
+constexpr float kPerdidaMonoSolo = 3.0f; // en modo automático, desde acá se cae en mono
+constexpr float kPicoSolo = 3.0f;        // en modo automático, picos desde acá (dBFS): el limitador ya se come los golpes
 
-    // La banda (de una octava) que más pierde por cancelación.
+/** La banda (de una octava) del master que más pierde por cancelación al sumar a mono. */
+struct BandaMono
+{
+    float lo = 0, hi = 0;
+    float perdidaDb = 0; // cuánto baja la banda en mono
+    float fraccion = 0;  // energía de la banda / la de la banda más fuerte
+};
+
+BandaMono peorBandaMono (const std::vector<Espectro>& master, const std::vector<Espectro>& masterLado,
+                         const std::vector<bool>& validos, double sr)
+{
     const float bordes[] = { 40, 80, 160, 320, 640, 1280, 2560, 5120, 10240, 16000 };
-    const double techo = c.sr * 0.45;
+    const double techo = sr * 0.45;
     struct Banda { float lo, hi; double queda, mono, energia; };
     std::vector<Banda> bandas;
     double energiaMax = 0;
@@ -347,15 +355,15 @@ void investigarMono (const Caso& c, Veredicto& v)
         if (bordes[b] >= techo)
             break;
         Banda banda { bordes[b], (float) std::min ((double) bordes[b + 1], techo), 0, 0, 0 };
-        const int k0 = binDe (banda.lo, c.sr), k1 = binDe (banda.hi, c.sr);
-        for (size_t f = 0; f < c.master.size(); ++f)
+        const int k0 = binDe (banda.lo, sr), k1 = binDe (banda.hi, sr);
+        for (size_t f = 0; f < master.size(); ++f)
         {
-            if (! c.validos[f])
+            if (! validos[f])
                 continue;
             for (int k = k0; k <= k1; ++k)
             {
-                const double m = std::norm (c.master[f][(size_t) k]);
-                const double s = std::norm (binDeEn (c.masterLado[f], k));
+                const double m = std::norm (master[f][(size_t) k]);
+                const double s = std::norm (binDeEn (masterLado[f], k));
                 banda.mono += m;
                 banda.queda += std::max (m, s);
                 banda.energia += m + s;
@@ -373,12 +381,28 @@ void investigarMono (const Caso& c, Veredicto& v)
     if (peor < 0)
         peor = 0;
 
+    BandaMono r;
+    if (bandas.empty())
+        return r;
     const auto& banda = bandas[(size_t) peor];
+    r.lo = banda.lo;
+    r.hi = banda.hi;
+    r.perdidaDb = perdida (banda);
+    r.fraccion = energiaMax > 0 ? (float) (banda.energia / energiaMax) : 0.0f;
+    return r;
+}
+
+void investigarMono (const Caso& c, Veredicto& v)
+{
+    std::vector<double> gL, gR;
+    gananciasEstereo (c, gL, gR);
+    espectroForense (c, v, true);
+
+    const auto banda = peorBandaMono (c.master, c.masterLado, c.validos, c.sr);
     v.info.loHz = banda.lo;
     v.info.hiHz = banda.hi;
-    v.perdidaMonoDb = perdida (banda);
-    v.fraccionBanda = energiaMax > 0 ? (float) (banda.energia / energiaMax) : 0.0f;
-    constexpr float kPerdidaGrave = 2.0f; // una mezcla abierta pero sana pierde menos que esto
+    v.perdidaMonoDb = banda.perdidaDb;
+    v.fraccionBanda = banda.fraccion;
     const bool hayProblema = v.perdidaMonoDb >= kPerdidaGrave;
 
     const int k0 = binDe (banda.lo, c.sr), k1 = binDe (banda.hi, c.sr);
@@ -548,6 +572,50 @@ private:
     canal. Se reconstruye la forma de onda del master y de cada pista (después de
     su fader y paneo) y, en las muestras que quedan a menos de 2 dB del pico, se
     reparte el pico entre las pistas: Σ x_i · m / Σ m². Es exacto y suma 100. */
+/** El master a tiempo (izquierda y derecha) con su pico y su promedio. */
+struct PicosMaster
+{
+    std::vector<std::vector<float>> izquierda, derecha;
+    float pico = 0;
+    double rms = 0;
+
+    float picoDb() const { return juce::Decibels::gainToDecibels (pico, -100.0f); }
+    float crestaDb() const { return rms > 0 ? (float) (20.0 * std::log10 (pico / rms)) : 0.0f; }
+};
+
+PicosMaster medirPicos (const std::vector<Espectro>& master, const std::vector<Espectro>& masterLado,
+                        const std::vector<bool>& validos, ATiempo& aTiempo)
+{
+    PicosMaster r;
+    const size_t F = master.size();
+    r.izquierda.resize (F);
+    r.derecha.resize (F);
+    double sumaCuadrados = 0;
+    int muestras = 0;
+    for (size_t f = 0; f < F; ++f)
+    {
+        if (! validos[f])
+            continue;
+        auto& mL = r.izquierda[f];
+        auto& mR = r.derecha[f];
+        mL.assign ((size_t) bus::kSalto, 0.0f);
+        mR.assign ((size_t) bus::kSalto, 0.0f);
+        std::copy_n (aTiempo (master[f]), bus::kSalto, mL.begin());
+        const float* lado = aTiempo (masterLado[f]);
+        for (int k = 0; k < bus::kSalto; ++k)
+        {
+            const float m = mL[(size_t) k];
+            mL[(size_t) k] = m + lado[k];
+            mR[(size_t) k] = m - lado[k];
+            r.pico = std::max ({ r.pico, std::abs (mL[(size_t) k]), std::abs (mR[(size_t) k]) });
+            sumaCuadrados += (double) mL[(size_t) k] * mL[(size_t) k] + (double) mR[(size_t) k] * mR[(size_t) k];
+            muestras += 2;
+        }
+    }
+    r.rms = std::sqrt (sumaCuadrados / std::max (1, muestras));
+    return r;
+}
+
 void investigarPicos (const Caso& c, Veredicto& v)
 {
     std::vector<double> gL, gR;
@@ -557,31 +625,12 @@ void investigarPicos (const Caso& c, Veredicto& v)
 
     ATiempo aTiempo;
     const size_t F = c.master.size();
-    std::vector<std::vector<float>> mL (F), mR (F);
-    float pico = 0;
-    double sumaCuadrados = 0;
-    int muestras = 0;
-    for (size_t f = 0; f < F; ++f)
-    {
-        if (! c.validos[f])
-            continue;
-        mL[f].assign ((size_t) bus::kSalto, 0.0f);
-        mR[f].assign ((size_t) bus::kSalto, 0.0f);
-        std::copy_n (aTiempo (c.master[f]), bus::kSalto, mL[f].begin());
-        const float* lado = aTiempo (c.masterLado[f]);
-        for (int k = 0; k < bus::kSalto; ++k)
-        {
-            const float m = mL[f][(size_t) k];
-            mL[f][(size_t) k] = m + lado[k];
-            mR[f][(size_t) k] = m - lado[k];
-            pico = std::max ({ pico, std::abs (mL[f][(size_t) k]), std::abs (mR[f][(size_t) k]) });
-            sumaCuadrados += (double) mL[f][(size_t) k] * mL[f][(size_t) k] + (double) mR[f][(size_t) k] * mR[f][(size_t) k];
-            muestras += 2;
-        }
-    }
-    const double rms = std::sqrt (sumaCuadrados / std::max (1, muestras));
-    v.picoDb = juce::Decibels::gainToDecibels (pico, -100.0f);
-    v.crestaDb = rms > 0 ? (float) (20.0 * std::log10 (pico / rms)) : 0.0f;
+    const auto picos = medirPicos (c.master, c.masterLado, c.validos, aTiempo);
+    const auto& mL = picos.izquierda;
+    const auto& mR = picos.derecha;
+    const float pico = picos.pico;
+    v.picoDb = picos.picoDb();
+    v.crestaDb = picos.crestaDb();
     const float umbral = pico * desdeDbAGanancia (-2.0f);
 
     const size_t n = c.pistas.size();
@@ -711,8 +760,10 @@ Veredicto Investigacion::investigar (bus::Comisaria& c, int lugarDet, Sintoma pe
     const int totalCuadros = bus::kFrames - 8;               // para estimar faders
     const int cuadrosVentana = juce::jlimit (2, totalCuadros, (int) std::lround (segundos * sr / bus::kSalto));
 
-    // El lateral sólo hace falta para los síntomas estéreo (y ocupa memoria).
-    const bool conLado = pedido == Sintoma::caeEnMono || pedido == Sintoma::limitador;
+    // El lateral sólo hace falta para los síntomas estéreo (y ocupa memoria). El del
+    // master se lee también en modo automático, para medir mono y picos.
+    auto esEstereo = [] (Sintoma x) { return x == Sintoma::caeEnMono || x == Sintoma::limitador; };
+    const bool conLadoMaster = esEstereo (pedido) || pedido == Sintoma::automatico;
     auto leerLado = [&] (int lugar, int64_t idx) -> Espectro
     {
         std::vector<float> re ((size_t) bus::kBins), im ((size_t) bus::kBins), lre ((size_t) bus::kBins), lim ((size_t) bus::kBins);
@@ -739,7 +790,7 @@ Veredicto Investigacion::investigar (bus::Comisaria& c, int lugarDet, Sintoma pe
     for (int f = 0; f < totalCuadros; ++f)
     {
         master[(size_t) f] = leer (lugarDet, K - totalCuadros + 1 + f);
-        if (conLado && ! master[(size_t) f].empty())
+        if (conLadoMaster && ! master[(size_t) f].empty())
             masterLado[(size_t) f] = leerLado (lugarDet, K - totalCuadros + 1 + f);
     }
 
@@ -752,6 +803,72 @@ Veredicto Investigacion::investigar (bus::Comisaria& c, int lugarDet, Sintoma pe
         v.error = T ("El master no sonó lo suficiente en los últimos segundos.");
         return v;
     }
+
+    // Ventana de análisis: los últimos "segundos".
+    std::vector<bool> validos ((size_t) totalCuadros, false);
+    for (int f = totalCuadros - cuadrosVentana; f < totalCuadros; ++f)
+        validos[(size_t) f] = ! master[(size_t) f].empty();
+
+    // Síntoma automático. Primero lo que está mal en cualquier género: la mezcla que
+    // se cae en mono, o picos que pasan 0 dBFS por 3 dB o más (el Detective va primero
+    // en el master, así que ahí todavía no actuó el limitador: tendría que bajarlos
+    // eso, y se nota en los golpes). Si no, la banda que más se pasa de la pendiente
+    // esperada para el código penal.
+    Sintoma sintoma = pedido;
+    if (sintoma == Sintoma::automatico)
+    {
+        const auto mono = peorBandaMono (master, masterLado, validos, sr);
+        ATiempo aTiempo;
+        const auto picos = medirPicos (master, masterLado, validos, aTiempo);
+        v.perdidaMonoDb = mono.perdidaDb;
+        v.picoDb = picos.picoDb();
+        v.crestaDb = picos.crestaDb();
+        const float gravedadMono = mono.fraccion >= 0.05f ? mono.perdidaDb - kPerdidaMonoSolo : -1.0f;
+        const float gravedadPicos = v.picoDb - kPicoSolo;
+        if (gravedadMono >= 0.0f || gravedadPicos >= 0.0f)
+        {
+            sintoma = gravedadMono >= gravedadPicos ? Sintoma::caeEnMono : Sintoma::limitador;
+            v.excesoDb = sintoma == Sintoma::caeEnMono ? mono.perdidaDb : v.picoDb;
+        }
+        else
+        {
+            auto densidad = [&] (float lo, float hi)
+            {
+                double e = 0;
+                const int b0 = binDe (lo, sr), b1 = binDe (hi, sr);
+                for (size_t f = 0; f < master.size(); ++f)
+                    if (validos[f])
+                        for (int k = b0; k <= b1; ++k)
+                            e += std::norm (master[f][(size_t) k]);
+                return aDb (e) - 10.0f * std::log10 (std::max (0.1f, std::log2 (hi / lo)));
+            };
+            // Línea de referencia: pendiente del género, ajustada al nivel de la mezcla.
+            double suma = 0;
+            int n = 0;
+            for (float oct = 62.5f; oct <= 8000.0f; oct *= 2.0f)
+            {
+                suma += densidad (oct / 1.414f, oct * 1.414f) - codigo.pendienteDbOct * std::log2 (oct / 1000.0f);
+                ++n;
+            }
+            const double base = suma / n;
+            float peor = -1000.0f;
+            for (auto s : { Sintoma::barro, Sintoma::chillido, Sintoma::sibilancia, Sintoma::retumbe })
+            {
+                const auto info = infoSintoma (s);
+                const float centro = std::sqrt (info.loHz * info.hiHz);
+                const float exceso = densidad (info.loHz, info.hiHz) - (float) (base + codigo.pendienteDbOct * std::log2 (centro / 1000.0f));
+                if (exceso > peor)
+                {
+                    peor = exceso;
+                    sintoma = s;
+                }
+            }
+            v.excesoDb = peor;
+        }
+        v.sintomaAutomatico = true;
+    }
+
+    const bool conLado = esEstereo (sintoma);
 
     // Testigos y Víctima que estaban sonando (los testigos de la cadena de la voz no
     // cuentan: su audio ya llega al master a través de la Víctima).
@@ -802,49 +919,6 @@ Veredicto Investigacion::investigar (bus::Comisaria& c, int lugarDet, Sintoma pe
     const int bAncho0 = binDe (40, sr), bAncho1 = binDe (std::min (16000.0, sr * 0.45), sr);
     const auto ganancias = estimarGanancias (pistas, master, bAncho0, bAncho1);
 
-    // Ventana de análisis: los últimos "segundos".
-    std::vector<bool> validos ((size_t) totalCuadros, false);
-    for (int f = totalCuadros - cuadrosVentana; f < totalCuadros; ++f)
-        validos[(size_t) f] = ! master[(size_t) f].empty();
-
-    // Síntoma automático: la banda que más se pasa de la pendiente esperada.
-    Sintoma sintoma = pedido;
-    if (sintoma == Sintoma::automatico)
-    {
-        auto densidad = [&] (float lo, float hi)
-        {
-            double e = 0;
-            const int b0 = binDe (lo, sr), b1 = binDe (hi, sr);
-            for (size_t f = 0; f < master.size(); ++f)
-                if (validos[f])
-                    for (int k = b0; k <= b1; ++k)
-                        e += std::norm (master[f][(size_t) k]);
-            return aDb (e) - 10.0f * std::log10 (std::max (0.1f, std::log2 (hi / lo)));
-        };
-        // Línea de referencia: pendiente del género, ajustada al nivel de la mezcla.
-        double suma = 0;
-        int n = 0;
-        for (float oct = 62.5f; oct <= 8000.0f; oct *= 2.0f)
-        {
-            suma += densidad (oct / 1.414f, oct * 1.414f) - codigo.pendienteDbOct * std::log2 (oct / 1000.0f);
-            ++n;
-        }
-        const double base = suma / n;
-        float peor = -1000.0f;
-        for (auto s : { Sintoma::barro, Sintoma::chillido, Sintoma::sibilancia, Sintoma::retumbe })
-        {
-            const auto info = infoSintoma (s);
-            const float centro = std::sqrt (info.loHz * info.hiHz);
-            const float exceso = densidad (info.loHz, info.hiHz) - (float) (base + codigo.pendienteDbOct * std::log2 (centro / 1000.0f));
-            if (exceso > peor)
-            {
-                peor = exceso;
-                sintoma = s;
-            }
-        }
-        v.sintomaAutomatico = true;
-        v.excesoDb = peor;
-    }
     v.sintoma = sintoma;
     v.info = infoSintoma (sintoma);
 
@@ -855,6 +929,15 @@ Veredicto Investigacion::investigar (bus::Comisaria& c, int lugarDet, Sintoma pe
             investigarMono (caso, v);
         else
             investigarPicos (caso, v);
+        if (v.sintomaAutomatico)
+        {
+            const int fin = v.informe.indexOf (":\n");
+            const auto porque = sintoma == Sintoma::caeEnMono
+                                  ? T (" · detectado solo, se pierden ") + textoDb (v.perdidaMonoDb).trimCharactersAtStart (T ("−")) + T (" en mono")
+                                  : T (" · detectado solo, los picos pasan 0 dBFS por ") + textoDb (v.picoDb).trimCharactersAtStart (T ("−"));
+            if (fin >= 0)
+                v.informe = v.informe.substring (0, fin) + porque + v.informe.substring (fin);
+        }
         int usados = 0;
         for (auto x : validos)
             usados += x ? 1 : 0;

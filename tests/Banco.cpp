@@ -421,6 +421,26 @@ int main (int argc, char** argv)
         se.detective.sintoma = (int) Sintoma::sibilancia;
     }
 
+    std::cout << "Detective: síntoma automático\n";
+    {
+        se.detective.sintoma = (int) Sintoma::automatico;
+        auto mirar = [&] (const Senales& mezcla, Sintoma esperado, bool soloEspectral, const char* que)
+        {
+            se.tocar (mezcla, 1.0, 5.0, nullptr, nullptr, 4.5);
+            Sesion::bombear (50);
+            const auto& va = se.detective.veredicto();
+            std::cout << "  " << va.informe.upToFirstOccurrenceOf ("\n", false, false) << " (mono " << textoDb (va.perdidaMonoDb)
+                      << ", pico " << juce::String (va.picoDb, 1) << " dBFS, cresta " << textoDb (va.crestaDb) << ")\n";
+            const bool bien = soloEspectral ? va.sintoma != Sintoma::caeEnMono && va.sintoma != Sintoma::limitador
+                                            : va.sintoma == esperado;
+            CHEQUEAR (va.ok && va.sintomaAutomatico && bien, juce::String (que) + ": " + va.info.nombre);
+        };
+        mirar (s, Sintoma::barro, true, "mezcla sana, elige una banda del espectro");
+        mirar (generar (9.0, false, true), Sintoma::caeEnMono, false, "sinte en contrafase");
+        mirar (generar (9.0, true, false), Sintoma::limitador, false, "bombo que pasa 0 dBFS");
+        se.detective.sintoma = (int) Sintoma::sibilancia;
+    }
+
     std::cout << "Evidencia alterada\n";
     {
         Senales otra = s;
