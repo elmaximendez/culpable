@@ -74,7 +74,7 @@ static void pruebaForense()
     int eses = 0, asp = 0;
     for (auto& e : res.evidencias)
     {
-        if (e.tipo == TipoEvidencia::aspereza) ++asp; else ++eses;
+        if (e.tipo == TipoEvidencia::aspereza) ++asp; else if (esEse (e.tipo)) ++eses;
         std::cout << "  #" << e.numero << " " << nombreTipo (e.tipo) << " t=" << formatoTiempo ((double) e.inicio / sr)
                   << " rel=" << e.nivelRelDb << " peligro=" << e.peligroDb << " sug=" << e.sugeridaDb
                   << " hz=" << e.frecuenciaHz << " palabra=" << e.palabra << "\n";
@@ -87,7 +87,7 @@ static void pruebaForense()
     CHEQUEAR (todasConClip, "cada evidencia tiene su recorte");
     bool constitucion = true;
     for (auto& e : res.evidencias)
-        if (e.tipo != TipoEvidencia::aspereza && e.nivelRelDb + e.sugeridaDb < Constitucion::pisoInteligibleDb - 0.01f)
+        if (esEse (e.tipo) && e.nivelRelDb + e.sugeridaDb < Constitucion::pisoInteligibleDb - 0.01f)
             constitucion = false;
     CHEQUEAR (constitucion, "ninguna sentencia viola la constitución");
 
@@ -335,7 +335,7 @@ static void pruebaAlineacion()
     juce::StringArray detalle;
     for (auto& e : res.evidencias)
     {
-        if (e.tipo == TipoEvidencia::aspereza)
+        if (! esEse (e.tipo))
             continue;
         ++eses;
         const auto centro = (e.inicio + e.fin) / 2;
@@ -362,12 +362,142 @@ static void pruebaAlineacion()
     CHEQUEAR (! otra.alineacionFonetica, "con una letra que no corresponde no usa la alineación fono por fono");
 }
 
+/** Toma con respiraciones antes de cada frase. comprimida: las frases casi al mismo nivel
+    y las respiraciones infladas, como sale de un compresor con mucho ratio. */
+struct TomaRespirada
+{
+    Segmento seg;
+    std::vector<std::pair<int64_t, int64_t>> respiraciones, fricativas, eses;
+    std::vector<int64_t> arranques; // donde empieza a cantar cada frase
+};
+
+static TomaRespirada tomaRespirada (double sr, bool comprimida)
+{
+    TomaRespirada t;
+    t.seg.inicio = 48000 * 2;
+    juce::Random r (5);
+    juce::IIRFilter bp1, bp2, hp1, hp2, fr;
+    bp1.setCoefficients (juce::IIRCoefficients::makeBandPass (sr, 1400.0, 0.5));
+    bp2.setCoefficients (juce::IIRCoefficients::makeBandPass (sr, 1400.0, 0.5));
+    hp1.setCoefficients (juce::IIRCoefficients::makeHighPass (sr, 5000.0));
+    hp2.setCoefficients (juce::IIRCoefficients::makeHighPass (sr, 5000.0));
+    fr.setCoefficients (juce::IIRCoefficients::makeHighPass (sr, 1500.0));
+    auto& m = t.seg.muestras;
+    auto ahora = [&] { return t.seg.inicio + (int64_t) m.size(); };
+    auto ruidoDeFondo = [&] (int n) { for (int i = 0; i < n; ++i) m.push_back (0.0005f * (r.nextFloat() - 0.5f)); };
+
+    const float nivelesFrase[] = { -8, 0, -4, -11, -2, -6, 0, -9 };
+    const float silabas[] = { 0, -2, 1, -3, -1 };
+    const float vocal = 0.2f;
+    const float respiracionDb = comprimida ? -6.0f : -26.0f; // RMS respecto de la vocal
+    double fase = 0;
+    ruidoDeFondo ((int) (0.3 * sr));
+    for (int frase = 0; frase < 8; ++frase)
+    {
+        // Respiración: ruido de banda ancha, sube y baja en 350 ms.
+        const int nResp = (int) (0.35 * sr);
+        const float aResp = vocal * 0.707f * desdeDbAGanancia (respiracionDb + (comprimida ? 0.0f : nivelesFrase[frase] * 0.3f)) * 3.0f;
+        const auto ini = ahora();
+        for (int i = 0; i < nResp; ++i)
+        {
+            const float env = std::sin (juce::MathConstants<float>::pi * (float) i / (float) nResp);
+            m.push_back (aResp * env * bp2.processSingleSampleRaw (bp1.processSingleSampleRaw (r.nextFloat() * 2.0f - 1.0f)));
+        }
+        t.respiraciones.emplace_back (ini, ahora());
+        t.arranques.push_back (ahora());
+
+        for (int sil = 0; sil < 5; ++sil)
+        {
+            const float db = comprimida ? 0.4f * (nivelesFrase[frase] + silabas[sil]) / 4.0f : nivelesFrase[frase] + silabas[sil];
+            const float a = vocal * desdeDbAGanancia (db);
+            for (int i = 0; i < (int) (0.25 * sr); ++i)
+            {
+                fase += 180.0 / sr;
+                float x = 0;
+                for (int h = 1; h <= 20; ++h)
+                    x += (float) std::sin (juce::MathConstants<double>::twoPi * fase * h) / (float) h;
+                m.push_back (a * x);
+            }
+            if (sil == 2)
+            {
+                // Una "j" en el medio de la frase: sin voz, pero corta y con voz de los dos lados.
+                const auto f0 = ahora();
+                const int n = (int) (0.07 * sr);
+                for (int i = 0; i < n; ++i)
+                    m.push_back (a * 0.6f * fr.processSingleSampleRaw (r.nextFloat() * 2.0f - 1.0f));
+                t.fricativas.emplace_back (f0, ahora());
+            }
+        }
+        const auto e0 = ahora();
+        const int ese = (int) (0.1 * sr);
+        for (int i = 0; i < ese; ++i)
+        {
+            const float env = std::sin (juce::MathConstants<float>::pi * (float) i / (float) ese);
+            m.push_back (0.5f * env * hp2.processSingleSampleRaw (hp1.processSingleSampleRaw (r.nextFloat() * 2.0f - 1.0f)));
+        }
+        t.eses.emplace_back (e0, ahora());
+        ruidoDeFondo ((int) (0.45 * sr));
+    }
+    return t;
+}
+
+static void pruebaAsfixia()
+{
+    std::cout << "Asfixia\n";
+    const double sr = 48000;
+    const auto& pop = codigosPenales()[0];
+
+    for (bool comprimida : { false, true })
+    {
+        const auto toma = tomaRespirada (sr, comprimida);
+        const auto res = Forense::analizar ({ toma.seg }, sr, pop, std::nullopt, {});
+        const juce::String cual = comprimida ? "comprimida" : "natural";
+        int encontradas = 0, falsas = 0, pisanFrase = 0;
+        bool sugerenciaBien = true;
+        for (auto& e : res.evidencias)
+        {
+            if (e.tipo != TipoEvidencia::respiracion)
+                continue;
+            bool real = false;
+            for (size_t k = 0; k < toma.respiraciones.size(); ++k)
+                if (e.inicio < toma.respiraciones[k].second && e.fin > toma.respiraciones[k].first)
+                {
+                    real = true;
+                    pisanFrase += e.fin > toma.arranques[k] ? 1 : 0;
+                }
+            encontradas += real ? 1 : 0;
+            falsas += real ? 0 : 1;
+            // La sentencia sugerida la deja donde tolera el género (o la baja 18 dB como mucho).
+            const float queda = e.nivelRelDb + e.sugeridaDb;
+            if (e.peligroDb > 0.0f && std::abs (queda - pop.tolRespiracionDb) > 0.6f && e.sugeridaDb > -17.9f)
+                sugerenciaBien = false;
+        }
+        std::cout << "  " << cual << ": " << res.asfixia.respiraciones << " respiraciones a " << textoDb (res.asfixia.respiracionDb)
+                  << ", se mueve " << textoDb (res.asfixia.rangoDb) << "\n";
+        // En la natural, las más bajas (unos 30 dB debajo del canto) se confunden con el
+        // silencio: no molestan, así que alcanza con encontrar la mayoría.
+        CHEQUEAR (encontradas >= (comprimida ? 8 : 5) && falsas == 0, cual + ": encuentra " + juce::String (encontradas) + " de 8 respiraciones ("
+                  + juce::String (falsas) + " falsas: ni la j ni las eses)");
+        CHEQUEAR (pisanFrase == 0, cual + ": ninguna respiración se mete en el ataque de la frase");
+        CHEQUEAR (sugerenciaBien, cual + ": la sentencia deja cada respiración en lo que tolera el género");
+        if (comprimida)
+        {
+            CHEQUEAR (res.asfixia.hay() && res.asfixia.respiracionesInfladas && res.asfixia.sinDinamica,
+                      "la toma comprimida está asfixiada (respiraciones infladas y sin dinámica)");
+            std::cout << "  " << Forense::informeAsfixia (res.asfixia, pop) << "\n";
+        }
+        else
+            CHEQUEAR (! res.asfixia.hay() && res.asfixia.rangoDb > 6.0f, "la toma natural respira");
+    }
+}
+
 int main()
 {
     pruebaLetra();
     pruebaFonetica();
     pruebaAlineacion();
     pruebaForense();
+    pruebaAsfixia();
     pruebaComisariaYProyeccion();
     std::cout << (fallas == 0 ? "\nTODO OK\n" : "\nHAY FALLAS: " + std::to_string (fallas) + "\n");
     return fallas == 0 ? 0 : 1;

@@ -137,7 +137,8 @@ void Forense::dictarSugerencia (Evidencia& e, const CodigoPenal& codigo)
 {
     const float tol = e.tipo == TipoEvidencia::suave ? codigo.tolSuaveDb
                     : e.tipo == TipoEvidencia::dura ? codigo.tolDuraDb
-                                                    : codigo.tolAsperezaDb;
+                    : e.tipo == TipoEvidencia::aspereza ? codigo.tolAsperezaDb
+                                                        : codigo.tolRespiracionDb;
     e.peligroDb = e.nivelRelDb - tol;
     float corte = -std::max (0.0f, e.peligroDb);
     corte = Constitucion::limitar (corte, e.nivelRelDb, (int) e.tipo);
@@ -339,6 +340,95 @@ ResultadoForense Forense::analizar (const std::vector<Segmento>& tramos, double 
         }
     }
 
+    // Respiraciones: un tramo sin voz (no periódico), de 120 a 900 ms, que termina justo
+    // donde arranca a cantar. Las fricativas dentro de una palabra (f, j) duran menos y
+    // tienen voz de los dos lados; con la letra alineada, además, se descartan las que
+    // caen dentro de una palabra.
+    {
+        std::vector<bool> marcaResp (cuadros.size());
+        for (size_t i = 0; i < cuadros.size(); ++i)
+            marcaResp[i] = cuadros[i].totalDb > umbralVoz && cuadros[i].sonoridad < 0.4f;
+        auto conVoz = [&] (size_t i) { return canta[i] && cuadros[i].sonoridad >= 0.5f; };
+        const int arranque = (int) std::ceil (0.2 * sr / kHop);   // la frase arranca a lo sumo 200 ms después
+        const int antes = (int) std::ceil (0.06 * sr / kHop);     // y no venía cantando justo antes
+        for (auto [a, b] : corridas (marcaResp, 1))
+        {
+            if (tramoDeCuadro[(size_t) a] != tramoDeCuadro[(size_t) b])
+                continue;
+            const double durMs = (double) (cuadros[(size_t) b].centro - cuadros[(size_t) a].centro + kHop) * 1000.0 / sr;
+            if (durMs < 120.0 || durMs > 900.0)
+                continue;
+            bool frase = false;
+            for (int i = b + 1; i <= b + arranque && i < (int) cuadros.size() && ! frase; ++i)
+                frase = tramoDeCuadro[(size_t) i] == tramoDeCuadro[(size_t) a] && conVoz ((size_t) i);
+            bool veniaCantando = false;
+            for (int i = std::max (0, a - antes); i < a && ! veniaCantando; ++i)
+                veniaCantando = tramoDeCuadro[(size_t) i] == tramoDeCuadro[(size_t) a] && conVoz ((size_t) i);
+            if (! frase || veniaCantando)
+                continue;
+            // Si la frase arranca con una ese, la respiración termina donde empieza la ese.
+            const auto guarda = (int64_t) (0.004 * sr); // deja intacto el ataque de la frase
+            const int64_t ini = cuadros[(size_t) a].centro - kHop;
+            int64_t fin = cuadros[(size_t) b].centro - guarda;
+            for (auto& e : res.evidencias)
+                if (esEse (e.tipo) && e.inicio < fin && e.fin > ini)
+                    fin = std::min (fin, e.inicio - guarda);
+            if ((double) (fin - ini) < 0.1 * sr)
+                continue;
+            while (b > a && cuadros[(size_t) b].centro > fin)
+                --b;
+
+            // Nivel: el promedio de los tres cuadros más fuertes.
+            std::vector<float> niveles;
+            for (int i = a; i <= b; ++i)
+                niveles.push_back (cuadros[(size_t) i].totalDb);
+            std::sort (niveles.begin(), niveles.end(), std::greater<float>());
+            double pot = 0;
+            const size_t top = std::min<size_t> (3, niveles.size());
+            for (size_t k = 0; k < top; ++k)
+                pot += std::pow (10.0, niveles[k] / 10.0);
+
+            Evidencia e;
+            e.tipo = TipoEvidencia::respiracion;
+            e.inicio = ini;
+            e.fin = fin;
+            e.nivelRelDb = aDb (pot / (double) top) - cuerpo;
+            const auto& s = tramos[(size_t) tramoDeCuadro[(size_t) a]];
+            const auto contexto = (int64_t) (0.4 * sr);
+            e.clipInicio = std::max (s.inicio, ini - contexto);
+            e.clip = recortar (s, e.clipInicio, fin + contexto);
+            res.evidencias.push_back (std::move (e));
+        }
+    }
+
+    // Dinámica: ventanas de 250 ms dentro de las frases, con al menos la mitad de cuadros con voz.
+    {
+        std::vector<float> ventanas;
+        const int largo = (int) std::lround (0.25 * sr / kHop);
+        for (auto& f : res.frases)
+        {
+            size_t i = 0;
+            while (i < cuadros.size() && cuadros[i].centro < f.inicio)
+                ++i;
+            while (i < cuadros.size() && cuadros[i].centro < f.fin)
+            {
+                double pot = 0;
+                int conVoz = 0, total = 0;
+                for (size_t k = i; k < cuadros.size() && (int) (k - i) < largo && cuadros[k].centro < f.fin; ++k, ++total)
+                    if (canta[k] && cuadros[k].sonoridad >= 0.5f)
+                    {
+                        pot += std::pow (10.0, cuadros[k].totalDb / 10.0);
+                        ++conVoz;
+                    }
+                if (total == largo && conVoz * 2 >= total)
+                    ventanas.push_back (aDb (pot / conVoz));
+                i += (size_t) largo;
+            }
+        }
+        if (ventanas.size() >= 6)
+            res.asfixia.rangoDb = percentil (ventanas, 0.9f) - percentil (ventanas, 0.1f);
+    }
+
     // Orden temporal, numeración y letra.
     std::sort (res.evidencias.begin(), res.evidencias.end(),
                [] (const Evidencia& x, const Evidencia& y) { return x.inicio < y.inicio; });
@@ -376,7 +466,7 @@ ResultadoForense Forense::analizar (const std::vector<Segmento>& tramos, double 
             for (size_t i = 0; i < res.evidencias.size(); ++i)
             {
                 const auto& e = res.evidencias[i];
-                if (e.tipo == TipoEvidencia::aspereza)
+                if (! esEse (e.tipo))
                     continue;
                 ++candidatas;
                 int64_t mejor = 0;
@@ -415,7 +505,7 @@ ResultadoForense Forense::analizar (const std::vector<Segmento>& tramos, double 
                         dictarSugerencia (e, codigo);
                         ++res.eventosAlineados;
                     }
-                    else
+                    else if (esEse (e.tipo) || e.tipo == TipoEvidencia::aspereza)
                     {
                         // Sin consonante: al menos la palabra donde cae.
                         const auto centro = (e.inicio + e.fin) / 2;
@@ -437,7 +527,7 @@ ResultadoForense Forense::analizar (const std::vector<Segmento>& tramos, double 
         std::vector<int> indices;
         std::vector<bool> duros;
         for (size_t i = 0; i < res.evidencias.size(); ++i)
-            if (res.evidencias[i].tipo != TipoEvidencia::aspereza)
+            if (esEse (res.evidencias[i].tipo))
             {
                 indices.push_back ((int) i);
                 duros.push_back (res.evidencias[i].tipo == TipoEvidencia::dura);
@@ -454,6 +544,40 @@ ResultadoForense Forense::analizar (const std::vector<Segmento>& tramos, double 
                 ++res.eventosAlineados;
             }
         }
+    }
+
+    // Con la letra alineada, una "respiración" que cae dentro de una palabra es una consonante.
+    if (res.alineacionFonetica)
+    {
+        const auto margen = (int64_t) (0.02 * sr);
+        auto dentroDePalabra = [&] (const Evidencia& e)
+        {
+            const auto centro = (e.inicio + e.fin) / 2;
+            for (auto [ini, fin] : res.palabras)
+                if (ini >= 0 && centro > ini + margen && centro < fin - margen)
+                    return true;
+            return false;
+        };
+        const auto antes = res.evidencias.size();
+        res.evidencias.erase (std::remove_if (res.evidencias.begin(), res.evidencias.end(),
+                                              [&] (const Evidencia& e) { return e.tipo == TipoEvidencia::respiracion && dentroDePalabra (e); }),
+                              res.evidencias.end());
+        if (res.evidencias.size() != antes)
+            for (size_t i = 0; i < res.evidencias.size(); ++i)
+                res.evidencias[i].numero = (int) i + 1;
+    }
+
+    // Asfixia
+    {
+        std::vector<float> resp;
+        for (auto& e : res.evidencias)
+            if (e.tipo == TipoEvidencia::respiracion)
+                resp.push_back (e.nivelRelDb);
+        res.asfixia.respiraciones = (int) resp.size();
+        if (! resp.empty())
+            res.asfixia.respiracionDb = percentil (resp, 0.5f);
+        res.asfixia.respiracionesInfladas = resp.size() >= 2 && res.asfixia.respiracionDb > codigo.tolRespiracionDb;
+        res.asfixia.sinDinamica = res.asfixia.rangoDb >= 0.0f && res.asfixia.rangoDb < Asfixia::kRangoMinimoDb;
     }
 
     // Perfil de la víctima
@@ -506,6 +630,21 @@ ResultadoForense Forense::analizar (const std::vector<Segmento>& tramos, double 
     return res;
 }
 
+juce::String Forense::informeAsfixia (const Asfixia& a, const CodigoPenal& codigo)
+{
+    juce::StringArray partes;
+    if (a.sinDinamica)
+        partes.add (T ("se mueve sólo ") + textoDb (a.rangoDb).trimCharactersAtStart (T ("−")) + T (" entre frases"));
+    if (a.respiracionesInfladas)
+        partes.add (T ("respira a ") + textoDb (a.respiracionDb) + T (" del canto (") + codigo.nombre + T (" tolera ")
+                    + textoDb (codigo.tolRespiracionDb) + ")");
+    if (! partes.isEmpty())
+        return T ("ASFIXIA: ") + partes.joinIntoString (T (" y ")) + T (". Menos ratio, o compresión en paralelo.");
+    if (a.respiraciones > 0)
+        return T ("Respira a ") + textoDb (a.respiracionDb) + T (" del canto: está bien.");
+    return {};
+}
+
 std::pair<float, float> Forense::medirCuadro (const float* re, const float* im, double sr)
 {
     const int s0 = binDe (4500, sr), s1 = binDe (std::min (12000.0, sr * 0.45), sr);
@@ -534,7 +673,7 @@ juce::String Forense::informeCadena (const std::vector<MedicionCadena>& medicion
     std::set<int64_t> cuadrosEse;
     for (auto& e : evidencias)
     {
-        if (e.tipo == TipoEvidencia::aspereza)
+        if (! esEse (e.tipo))
             continue;
         const int64_t centro = (e.inicio + e.fin) / 2;
         // el cuadro k cubre [k*salto - tamFft, k*salto); su centro está en k*salto - salto

@@ -13,7 +13,7 @@ namespace culpable
 class SalaEvidencias : public juce::Component
 {
 public:
-    enum class Filtro { todas, suaves, duras, asperezas };
+    enum class Filtro { todas, suaves, duras, asperezas, respiraciones };
     enum class Orden { peligro, tiempo };
 
     explicit SalaEvidencias (VictimaProcessor&);

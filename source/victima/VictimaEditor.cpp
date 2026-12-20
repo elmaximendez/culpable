@@ -141,10 +141,12 @@ VictimaEditor::VictimaEditor (VictimaProcessor& p)
     filtro (filtroSuaves, SalaEvidencias::Filtro::suaves);
     filtro (filtroDuras, SalaEvidencias::Filtro::duras);
     filtro (filtroAsp, SalaEvidencias::Filtro::asperezas);
+    filtro (filtroResp, SalaEvidencias::Filtro::respiraciones);
     filtroTodas.setToggleState (true, juce::dontSendNotification);
     filtroSuaves.setTooltip (T ("s, z, ce, ci"));
     filtroDuras.setTooltip (T ("t, ch, k"));
     filtroAsp.setTooltip (T ("Vocales largas que raspan entre 2 y 5 kHz"));
+    filtroResp.setTooltip (T ("Respiraciones antes de cada frase: si la voz está sobrecomprimida, suenan casi tan fuerte como el canto"));
 
     orden.addItem (T ("Más peligrosas primero"), 1);
     orden.addItem (T ("En orden de aparición"), 2);
@@ -417,13 +419,13 @@ void VictimaEditor::resized()
     etiquetaSeleccion.setBounds (filaTitulo.removeFromRight (130));
     der.removeFromTop (6);
     auto barra = der.removeFromTop (30);
-    for (auto* b : { &filtroTodas, &filtroSuaves, &filtroDuras, &filtroAsp })
+    for (auto* b : { &filtroTodas, &filtroSuaves, &filtroDuras, &filtroAsp, &filtroResp })
     {
-        b->setBounds (barra.removeFromLeft (b == &filtroAsp ? 104 : 84));
+        b->setBounds (barra.removeFromLeft (b == &filtroAsp ? 96 : b == &filtroResp ? 118 : 72));
         barra.removeFromLeft (4);
     }
-    barra.removeFromLeft (10);
-    orden.setBounds (barra.removeFromLeft (220));
+    barra.removeFromLeft (8);
+    orden.setBounds (barra.removeFromLeft (juce::jmin (210, barra.getWidth())));
     der.removeFromTop (12);
     if (proc.evidenciaAlterada())
     {

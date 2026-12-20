@@ -15,17 +15,18 @@ struct CodigoPenal
     float tolDuraDb;     // duras (t, ch, k)
     float tolAsperezaDb; // vocales que raspan en 2–5 kHz
     float pendienteDbOct;// brillo esperado de la mezcla (para detectar síntomas solo)
+    float tolRespiracionDb; // respiraciones: nivel tolerado respecto del cuerpo de la voz
 };
 
 inline const std::array<CodigoPenal, 6>& codigosPenales()
 {
     static const std::array<CodigoPenal, 6> c { {
-        { "Pop",             0.0f, 3.0f, -4.0f, -4.0f },
-        { "Trap",            3.0f, 5.0f, -2.0f, -3.5f },
-        { "R&B",            -3.0f, 1.0f, -6.0f, -4.5f },
-        { "Rock",            1.0f, 4.0f, -3.0f, -4.0f },
-        { "Reggaeton",       2.0f, 4.0f, -3.0f, -3.5f },
-        { "Acustico / folk",-2.0f, 2.0f, -5.0f, -5.0f },
+        { "Pop",             0.0f, 3.0f, -4.0f, -4.0f, -14.0f },
+        { "Trap",            3.0f, 5.0f, -2.0f, -3.5f, -11.0f },
+        { "R&B",            -3.0f, 1.0f, -6.0f, -4.5f, -13.0f },
+        { "Rock",            1.0f, 4.0f, -3.0f, -4.0f, -12.0f },
+        { "Reggaeton",       2.0f, 4.0f, -3.0f, -3.5f, -12.0f },
+        { "Acustico / folk",-2.0f, 2.0f, -5.0f, -5.0f, -16.0f },
     } };
     return c;
 }
@@ -43,14 +44,15 @@ struct Constitucion
     static constexpr float maxCorteSuave = 12.0f;   // dB
     static constexpr float maxCorteDura = 6.0f;     // t, ch, k necesitan su ataque
     static constexpr float maxCorteAspereza = 6.0f;
+    static constexpr float maxCorteRespiracion = 18.0f; // borrarla del todo suena a puerta de ruido
     static constexpr float pisoInteligibleDb = -12.0f; // la ese nunca queda más de 12 dB debajo del cuerpo de la voz
 
     /** Recorta una sentencia propuesta (negativa) para que respete la constitución. */
-    static float limitar (float corteDb, float nivelRelativoDb, int tipo /*0 suave 1 dura 2 aspereza*/)
+    static float limitar (float corteDb, float nivelRelativoDb, int tipo /*0 suave 1 dura 2 aspereza 3 respiración*/)
     {
-        const float maximo = tipo == 0 ? maxCorteSuave : (tipo == 1 ? maxCorteDura : maxCorteAspereza);
+        const float maximo = tipo == 0 ? maxCorteSuave : tipo == 1 ? maxCorteDura : tipo == 2 ? maxCorteAspereza : maxCorteRespiracion;
         float c = juce::jlimit (-maximo, 0.0f, corteDb);
-        if (tipo != 2)
+        if (tipo == 0 || tipo == 1)
             c = std::max (c, std::min (0.0f, pisoInteligibleDb - nivelRelativoDb));
         return c;
     }

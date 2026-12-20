@@ -10,7 +10,7 @@ Esta es la **v1**: sin ARA, con foco en **sibilancia y aspereza** de la voz. El 
 
 | Plugin | Dónde va | Qué hace |
 |---|---|---|
-| **Culpable Victima** | Al final de la cadena de la voz principal | Modo investigación: escucha la toma entera, aprende el perfil de la voz, encuentra cada ese y cada vocal que raspa, la alinea con la letra y arma la **Sala de evidencias**. |
+| **Culpable Victima** | Al final de la cadena de la voz principal | Modo investigación: escucha la toma entera, aprende el perfil de la voz, encuentra cada ese, cada vocal que raspa y cada respiración inflada, la alinea con la letra y arma la **Sala de evidencias**. |
 | **Culpable Testigo** | Último en cada pista, en los retornos de reverb y delay, y (opcional) entre plugins de la cadena de la voz | No procesa nada. Reporta lo que pasa en su pista. Ejecuta recortes cuando el Detective dicta una sentencia. |
 | **Culpable Detective** | En el master, **primero** en la cadena | Apretás **¡ALTO!** (o la tecla M, o el parámetro "Marcar" mapeado a una tecla del DAW) y analiza los últimos 2 segundos: escena del crimen, análisis forense, rueda de reconocimiento y veredicto. |
 
@@ -33,6 +33,7 @@ Esta es la **v1**: sin ARA, con foco en **sibilancia y aspereza** de la voz. El 
 - **Síntoma automático**: primero mira lo que está mal en cualquier género. Si alguna octava pierde 3 dB o más al sumar a mono, elige "Se cae en mono". Si los picos pasan 0 dBFS por 3 dB o más, elige "Pega en el limitador": el Detective va primero en el master, así que el limitador todavía no actuó y tendría que comerse eso de los golpes. Si pasan las dos cosas, gana la más grave. Si no, y la Víctima está en la voz, mira de quién es la banda de 1 a 4 kHz en los cuadros donde la voz canta (con la misma proyección de los porcentajes): si la voz tiene menos del 40%, elige "Tapa la voz". Si no, elige la banda (barro, chillido, sibilancia o retumbe) que más se pasa de la pendiente esperada para el código penal.
 - **Eses**: la Víctima baja cada ese con ganancia de banda completa y fundidos de 3 ms (sin crossover ni EQ), así que si no tocás un fader el audio queda idéntico. La aspereza se trata con un EQ dinámico que actúa sólo en esa vocal.
 - **Letra**: alineación forzada fono por fono. Cada línea se transcribe a clases de fonos (vocal, nasal, líquida, sibilante, africada, fricativa, oclusiva) con reglas de español rioplatense o de inglés, según la línea. Por cada cuadro de la toma se mide cuánto suena, cuánto aire agudo tiene frente al cuerpo de la voz y cuán periódico es (autocorrelación normalizada). Un Viterbi recorre la letra con duraciones mínimas por fono. Puede saltear fonos (una ese final que se aspira cuesta menos que una inicial) y líneas enteras que no están en la toma. Cada ese detectada queda con su palabra, y la consonante decide si es dura o suave. Si la letra no corresponde a la toma, se vuelve a la alineación por secuencia de antes.
+- **Asfixia** (la voz sobrecomprimida): una respiración es un tramo sin voz (la autocorrelación no encuentra altura), de 120 a 900 ms, que termina justo donde arranca una frase y no venía cantando antes. Con la letra alineada se descartan las que caen dentro de una palabra (una "j", una "f"). Se mide su nivel contra el cuerpo de la voz y, por género, cuánto se tolera (Pop −14 dB, Trap −11, Acústico −16...). La sentencia la baja con ganancia de banda completa, como las eses, sin tocar el ataque de la frase y nunca más de 18 dB (borrarla suena a puerta de ruido). Además se mide cuánto se mueve el nivel cantado en ventanas de 250 ms (del 10% al 90%): menos de 6 dB es una voz que no respira. El compresor no lo puedo tocar, así que el informe sugiere menos ratio o compresión en paralelo.
 - **Evidencia alterada**: la Víctima guarda una huella de nivel cada 256 muestras y la compara con lo que suena; si cambia, avisa.
 
 ## Compilar
@@ -50,16 +51,16 @@ cmake --build build --config Release
 
 ### Pruebas
 
-- `CulpablePruebas`: letra, transcripción fonética, alineación con una toma sintética, detección de eses, proyección y comisaría.
+- `CulpablePruebas`: letra, transcripción fonética, alineación con una toma sintética, detección de eses, asfixia (una toma natural y una comprimida), proyección y comisaría.
 - `CulpableBanco`: una sesión simulada con Víctima, Testigos y Detective (sin DAW), que además guarda capturas de las tres ventanas.
 
 ## Pendiente (próximas versiones)
 
 - ARA en la Víctima (v2): análisis instantáneo, reanálisis de lo editado y sentencias que se mueven con la región.
 - Separación más fina de eses duras, y probar la alineación de la letra con tomas reales.
-- Delitos que faltan: palabras asesinadas, asfixia, desaparición en el estribillo, fuego amigo, suplantación, falso testimonio, prueba en el celular, abuso de autoridad.
+- Delitos que faltan: palabras asesinadas, desaparición en el estribillo, fuego amigo, suplantación, falso testimonio, prueba en el celular, abuso de autoridad.
 - Modos Patrulla, Reconstrucción de los hechos y Tablero de corcho.
-- Calibrar con tomas y mezclas reales los perfiles por género y los umbrales del síntoma automático (3 dB en mono, 3 dB sobre 0 dBFS, 40% de la voz).
+- Calibrar con tomas y mezclas reales los perfiles por género y los umbrales del síntoma automático (3 dB en mono, 3 dB sobre 0 dBFS, 40% de la voz) y de la asfixia (respiraciones por género, 6 dB de dinámica).
 
 ## Licencia de JUCE
 

@@ -536,6 +536,7 @@ void VictimaProcessor::recibirResultado (ResultadoForense r)
     ++version;
     frases = std::move (r.frases);
     huella = std::move (r.huella);
+    asfixia = r.asfixia;
     const auto artistaAnterior = artista;
     perfilVoz = r.perfil;
     perfilVoz.artista = artistaAnterior;
@@ -568,18 +569,30 @@ juce::String VictimaProcessor::resumen() const
     if (caso.empty())
         return estadoActual.load() == Estado::casoAbierto ? T ("Expediente abierto: no encontré eses ni asperezas en esta toma.")
                                                          : T ("Sin caso abierto. Pegá la letra y apretá \"Abrir el caso\".");
-    int suaves = 0, duras = 0, asp = 0, peligrosas = 0;
+    int suaves = 0, duras = 0, asp = 0, resp = 0, peligrosas = 0;
     for (auto& e : caso)
     {
         if (e.tipo == TipoEvidencia::suave) ++suaves;
         else if (e.tipo == TipoEvidencia::dura) ++duras;
-        else ++asp;
+        else if (e.tipo == TipoEvidencia::aspereza) ++asp;
+        else ++resp;
         if (e.peligroDb > 0.0f) ++peligrosas;
     }
     juce::String t;
-    t << T ("EXPEDIENTE: ") << (suaves + duras) << T (" eses (") << suaves << T (" suaves, ") << duras << T (" duras) y ")
-      << asp << T (" asperezas. ") << peligrosas << T (" se pasan de lo que tolera el código penal (") << codigo().nombre
+    t << T ("EXPEDIENTE: ") << (suaves + duras) << T (" eses (") << suaves << T (" suaves, ") << duras << T (" duras)");
+    if (resp > 0)
+        t << T (", ") << asp << T (" asperezas y ") << resp << T (resp == 1 ? " respiración. " : " respiraciones. ");
+    else
+        t << T (" y ") << asp << T (" asperezas. ");
+    t << peligrosas << T (" se pasan de lo que tolera el código penal (") << codigo().nombre
       << T (").\nPerfil de la víctima: eses en ") << textoHz (perfilVoz.essHz) << T (", raspa cerca de ") << textoHz (perfilVoz.asperezaHz) << ".";
+
+    // La tolerancia de las respiraciones depende del género: se vuelve a juzgar acá.
+    auto a = asfixia;
+    a.respiracionesInfladas = a.respiraciones >= 2 && a.respiracionDb > codigo().tolRespiracionDb;
+    const auto textoAsfixia = Forense::informeAsfixia (a, codigo());
+    if (textoAsfixia.isNotEmpty())
+        t << "\n" << textoAsfixia;
     if (ejecutada)
         t << T ("\nSENTENCIA EN EJECUCIÓN.");
     return t;
@@ -714,7 +727,7 @@ void VictimaProcessor::publicarEnComisaria()
         return;
     std::vector<bus::Intervalo> eses;
     for (auto& e : caso)
-        if (e.tipo != TipoEvidencia::aspereza)
+        if (esEse (e.tipo))
             eses.push_back ({ e.inicio, e.fin });
     comisaria->publicarTabla (comisaria->memoria()->eses, eses);
     comisaria->publicarTabla (comisaria->memoria()->frases, frases);
@@ -793,6 +806,10 @@ void VictimaProcessor::getStateInformation (juce::MemoryBlock& destino)
     v.setProperty ("lugar", lugar, nullptr);
     v.setProperty ("casoAbierto", estadoActual.load() == Estado::casoAbierto, nullptr);
     v.setProperty ("informeCadena", textoCadena, nullptr);
+    v.setProperty ("respiraciones", asfixia.respiraciones, nullptr);
+    v.setProperty ("respiracionDb", asfixia.respiracionDb, nullptr);
+    v.setProperty ("rangoDb", asfixia.rangoDb, nullptr);
+    v.setProperty ("sinDinamica", asfixia.sinDinamica, nullptr);
     v.appendChild (perfilVoz.aArbol(), nullptr);
 
     juce::ValueTree evs ("EVIDENCIAS");
@@ -848,6 +865,11 @@ void VictimaProcessor::setStateInformation (const void* datos, int tam)
     sobrio = (bool) v.getProperty ("sobrio", false);
     ejecutada = (bool) v.getProperty ("ejecutada", false);
     textoCadena = v.getProperty ("informeCadena").toString();
+    asfixia = {};
+    asfixia.respiraciones = (int) v.getProperty ("respiraciones", 0);
+    asfixia.respiracionDb = (float) v.getProperty ("respiracionDb", -100.0f);
+    asfixia.rangoDb = (float) v.getProperty ("rangoDb", -1.0f);
+    asfixia.sinDinamica = (bool) v.getProperty ("sinDinamica", false);
     perfilVoz = PerfilVoz::desdeArbol (v.getChildWithName ("PERFIL"));
 
     lugarPreferido = (int) v.getProperty ("lugar", -1);

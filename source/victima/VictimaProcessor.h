@@ -155,6 +155,7 @@ private:
 
     std::vector<Evidencia> caso;
     PerfilVoz perfilVoz;
+    Asfixia asfixia;
     std::vector<bus::Intervalo> frases;
     std::vector<TramoHuella> huella;
     juce::String textoInforme, textoCadena;

@@ -35,6 +35,19 @@ struct MedicionCadena
     std::map<int64_t, std::pair<float, float>> cuadros; // índice -> (energía eses, energía cuerpo)
 };
 
+/** "Asfixia": la voz sobrecomprimida. Se nota en dos cosas: las respiraciones quedan casi
+    tan fuertes como el canto, y el nivel casi no cambia entre frase y frase. */
+struct Asfixia
+{
+    int respiraciones = 0;
+    float respiracionDb = -100; // mediana del nivel de las respiraciones respecto del cuerpo de la voz
+    float rangoDb = -1;         // cuánto se mueve el nivel cantado (p90 − p10 de ventanas de 250 ms); −1: no se pudo medir
+    bool respiracionesInfladas = false, sinDinamica = false;
+    bool hay() const { return respiracionesInfladas || sinDinamica; }
+
+    static constexpr float kRangoMinimoDb = 6.0f; // menos que esto, la voz no respira
+};
+
 struct ResultadoForense
 {
     std::vector<Evidencia> evidencias;
@@ -45,6 +58,7 @@ struct ResultadoForense
     bool alineacionFonetica = false;                      // la letra se alineó fono por fono
     int lineasSinCantar = 0;                              // líneas de la letra que no están en la toma
     std::vector<std::pair<int64_t, int64_t>> palabras;    // cuándo suena cada palabra (-1 si no se cantó)
+    Asfixia asfixia;
 };
 
 class Forense
@@ -53,6 +67,9 @@ public:
     static ResultadoForense analizar (const std::vector<Segmento>& tramos, double sr,
                                       const CodigoPenal& codigo, const std::optional<PerfilVoz>& previo,
                                       const juce::String& letra);
+
+    /** Texto del diagnóstico de asfixia para el informe (vacío si no hay nada que decir). */
+    static juce::String informeAsfixia (const Asfixia& a, const CodigoPenal& codigo);
 
     /** Mide energía de eses y de cuerpo en un cuadro de la Comisaría. */
     static std::pair<float, float> medirCuadro (const float* re, const float* im, double sr);

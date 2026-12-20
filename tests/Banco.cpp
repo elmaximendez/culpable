@@ -281,7 +281,7 @@ int main (int argc, char** argv)
     CHEQUEAR (se.victima.estado() == VictimaProcessor::Estado::casoAbierto, "la investigación se cierra sola al parar");
     int eses = 0;
     for (auto& e : se.victima.evidencias())
-        if (e.tipo != TipoEvidencia::aspereza) ++eses;
+        if (esEse (e.tipo)) ++eses;
     CHEQUEAR (eses == (int) s.eses.size(), "encuentra " + juce::String (eses) + " de " + juce::String ((int) s.eses.size()) + " eses");
     std::cout << se.victima.informe() << "\n" << se.victima.informeCadena() << "\n";
     CHEQUEAR (se.victima.informeCadena().contains ("suben"), "cadena de custodia: detecta que el EQ sube las eses");

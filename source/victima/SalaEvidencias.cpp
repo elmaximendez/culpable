@@ -23,13 +23,15 @@ public:
         fader.setDoubleClickReturnValue (true, 0.0);
         fader.setValue (e.gananciaDb, juce::dontSendNotification);
         fader.setTooltip (e.tipo == TipoEvidencia::aspereza ? T ("EQ dinámico en la zona que raspa, sólo en esta vocal")
-                                                           : T ("Baja esta ese sola, en toda la banda: si no la tocás, el audio queda igual"));
+                          : e.tipo == TipoEvidencia::respiracion ? T ("Baja esta respiración sola, en toda la banda: el ataque de la frase queda intacto")
+                                                                 : T ("Baja esta ese sola, en toda la banda: si no la tocás, el audio queda igual"));
         fader.onValueChange = [this] { sala.moverFader (indice, (float) fader.getValue()); };
         addAndMakeVisible (fader);
 
         sola.setButtonText ("Sola");
         contexto.setButtonText ("Contexto");
-        sola.setTooltip (T ("Escuchar sólo esta ese (con el transporte parado)"));
+        sola.setTooltip (e.tipo == TipoEvidencia::respiracion ? T ("Escuchar sólo esta respiración (con el transporte parado)")
+                                                              : T ("Escuchar sólo esta ese (con el transporte parado)"));
         contexto.setTooltip (T ("Escucharla con la frase alrededor"));
         sola.onClick = [this] { sala.proc.escuchar (indice, false); };
         contexto.onClick = [this] { sala.proc.escuchar (indice, true); };
@@ -90,7 +92,8 @@ public:
 
         g.setFont (maquina (12.0f));
         juce::String palabra = e.palabra.isNotEmpty() ? T ("'") + e.palabra + T ("'")
-                             : e.tipo == TipoEvidencia::aspereza ? T ("vocal larga") : T ("sin letra");
+                             : e.tipo == TipoEvidencia::aspereza ? T ("vocal larga")
+                             : e.tipo == TipoEvidencia::respiracion ? T ("antes de cantar") : T ("sin letra");
         g.drawFittedText (palabra, t.removeFromTop (16).toNearestInt(), juce::Justification::centred, 1, 0.7f);
         g.setFont (maquina (11.0f));
         g.drawText (formatoTiempo ((double) e.inicio / sala.proc.getSampleRate()), t.removeFromTop (14), juce::Justification::centred);
@@ -99,7 +102,8 @@ public:
         auto etiqueta = t.removeFromTop (16).reduced (8.0f, 1.0f);
         const auto colorTipo = e.tipo == TipoEvidencia::suave ? juce::Colour (0xff2f6fa3)
                              : e.tipo == TipoEvidencia::dura ? juce::Colour (0xff7a3fa0)
-                                                             : juce::Colour (0xffb5651d);
+                             : e.tipo == TipoEvidencia::aspereza ? juce::Colour (0xffb5651d)
+                                                                 : juce::Colour (0xff3d7f73);
         g.setGradientFill (juce::ColourGradient (colorTipo.brighter (0.2f), 0.0f, etiqueta.getY(),
                                                  colorTipo.darker (0.1f), 0.0f, etiqueta.getBottom(), false));
         g.fillRoundedRectangle (etiqueta, 3.0f);
@@ -181,7 +185,8 @@ void SalaEvidencias::actualizar()
         const bool pasa = filtro == Filtro::todas
                        || (filtro == Filtro::suaves && t == TipoEvidencia::suave)
                        || (filtro == Filtro::duras && t == TipoEvidencia::dura)
-                       || (filtro == Filtro::asperezas && t == TipoEvidencia::aspereza);
+                       || (filtro == Filtro::asperezas && t == TipoEvidencia::aspereza)
+                       || (filtro == Filtro::respiraciones && t == TipoEvidencia::respiracion);
         if (pasa)
             idx.push_back (i);
     }

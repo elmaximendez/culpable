@@ -56,7 +56,8 @@ private:
     juce::TextButton botonCancelar { "Cancelar" };
     estilo::MaquinaDeEscribir informe, cadena;
 
-    juce::TextButton filtroTodas { "Todas" }, filtroSuaves { "Suaves" }, filtroDuras { "Duras" }, filtroAsp { "Asperezas" };
+    juce::TextButton filtroTodas { "Todas" }, filtroSuaves { "Suaves" }, filtroDuras { "Duras" }, filtroAsp { "Asperezas" },
+                    filtroResp { juce::String::fromUTF8 ("Respiraciones") };
     juce::ComboBox orden;
     juce::TextButton bajar { T ("−1 dB") }, subir { "+1 dB" }, todas { "Seleccionar todas" };
     juce::Label etiquetaSeleccion;

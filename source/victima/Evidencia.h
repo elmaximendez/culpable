@@ -9,8 +9,12 @@ enum class TipoEvidencia : int
 {
     suave = 0,   // s, z, ce, ci  -> de-esser
     dura = 1,    // t, ch, k      -> de-esser con cuidado del ataque
-    aspereza = 2 // vocal larga que raspa entre 2 y 5 kHz -> EQ dinámico
+    aspereza = 2,   // vocal larga que raspa entre 2 y 5 kHz -> EQ dinámico
+    respiracion = 3 // respiración antes de una frase, inflada por la compresión -> ganancia
 };
+
+/** Las suaves y las duras son eses; las asperezas y las respiraciones, no. */
+inline bool esEse (TipoEvidencia t) { return t == TipoEvidencia::suave || t == TipoEvidencia::dura; }
 
 inline juce::String nombreTipo (TipoEvidencia t)
 {
@@ -19,6 +23,7 @@ inline juce::String nombreTipo (TipoEvidencia t)
         case TipoEvidencia::suave: return T ("ese suave");
         case TipoEvidencia::dura: return T ("ese dura");
         case TipoEvidencia::aspereza: return T ("aspereza");
+        case TipoEvidencia::respiracion: return T ("respiración");
     }
     return {};
 }
