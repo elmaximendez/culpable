@@ -62,6 +62,7 @@ struct Veredicto
     Sintoma sintoma = Sintoma::barro;
     bool sintomaAutomatico = false;
     float excesoDb = 0;
+    float vozEnSuBanda = -1;       // automático: % de 1–4 kHz que es de la voz mientras canta (−1: sin Víctima)
     InfoSintoma info;
     int64_t posFin = 0;
     double sampleRate = 48000;

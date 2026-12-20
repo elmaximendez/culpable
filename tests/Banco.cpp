@@ -39,7 +39,7 @@ struct Senales
     std::vector<std::pair<int64_t, int64_t>> eses;
 };
 
-static Senales generar (double segundos, bool bombo = false, bool ancho = false)
+static Senales generar (double segundos, bool bombo = false, bool ancho = false, bool tapa = false)
 {
     Senales s;
     const int n = (int) (segundos * kSr);
@@ -88,6 +88,15 @@ static Senales generar (double segundos, bool bombo = false, bool ancho = false)
 
     for (int k = 0; k < n; ++k)
         s.pad[(size_t) k] = 0.15f * bp.processSingleSampleRaw (r.nextFloat() - 0.5f);
+
+    // Pad que tapa la voz: además suena fuerte entre 1 y 4 kHz.
+    if (tapa)
+    {
+        juce::IIRFilter t1;
+        t1.setCoefficients (juce::IIRCoefficients::makeBandPass (kSr, 2000.0, 0.7));
+        for (int k = 0; k < n; ++k)
+            s.pad[(size_t) k] += 1.0f * t1.processSingleSampleRaw (r.nextFloat() - 0.5f);
+    }
 
     // Bombo: un golpe grave cada 0,5 s, con un ataque que manda los picos del master.
     if (bombo)
@@ -430,7 +439,8 @@ int main (int argc, char** argv)
             Sesion::bombear (50);
             const auto& va = se.detective.veredicto();
             std::cout << "  " << va.informe.upToFirstOccurrenceOf ("\n", false, false) << " (mono " << textoDb (va.perdidaMonoDb)
-                      << ", pico " << juce::String (va.picoDb, 1) << " dBFS, cresta " << textoDb (va.crestaDb) << ")\n";
+                      << ", pico " << juce::String (va.picoDb, 1) << " dBFS, cresta " << textoDb (va.crestaDb)
+                      << ", voz " << juce::roundToInt (va.vozEnSuBanda) << "% de 1 a 4 kHz)\n";
             const bool bien = soloEspectral ? va.sintoma != Sintoma::caeEnMono && va.sintoma != Sintoma::limitador
                                             : va.sintoma == esperado;
             CHEQUEAR (va.ok && va.sintomaAutomatico && bien, juce::String (que) + ": " + va.info.nombre);
@@ -438,6 +448,14 @@ int main (int argc, char** argv)
         mirar (s, Sintoma::barro, true, "mezcla sana, elige una banda del espectro");
         mirar (generar (9.0, false, true), Sintoma::caeEnMono, false, "sinte en contrafase");
         mirar (generar (9.0, true, false), Sintoma::limitador, false, "bombo que pasa 0 dBFS");
+        mirar (generar (9.0, false, false, true), Sintoma::tapaLaVoz, false, "pad fuerte en 1 a 4 kHz");
+        const auto& vt = se.detective.veredicto();
+        const Sospechoso* primero = vt.sospechosos.empty() ? nullptr : &vt.sospechosos.front();
+        for (auto& x : vt.sospechosos)
+            if (x.meta.rol != bus::rolVictima && primero != nullptr && primero->meta.rol == bus::rolVictima)
+                primero = &x; // la voz es la víctima, no la culpable
+        CHEQUEAR (primero != nullptr && primero->meta.nombre == "Pad" && primero->papel == Papel::culpable && primero->datos.activa,
+                  "acusa al pad: " + (primero != nullptr ? primero->sentencia : juce::String()));
         se.detective.sintoma = (int) Sintoma::sibilancia;
     }
 

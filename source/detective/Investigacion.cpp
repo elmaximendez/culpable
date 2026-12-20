@@ -332,6 +332,7 @@ juce::String listaPorcentajes (const Veredicto& v, const juce::String& sufijo)
     con el medio y el lateral de cada pista después de su fader y su paneo. */
 constexpr float kPerdidaGrave = 2.0f;    // una mezcla abierta pero sana pierde menos que esto en mono
 constexpr float kPerdidaMonoSolo = 3.0f; // en modo automático, desde acá se cae en mono
+constexpr float kVozSola = 40.0f;        // en modo automático, % de su banda que la voz tiene que tener mientras canta
 constexpr float kPicoSolo = 3.0f;        // en modo automático, picos desde acá (dBFS): el limitador ya se come los golpes
 
 /** La banda (de una octava) del master que más pierde por cancelación al sumar a mono. */
@@ -812,8 +813,8 @@ Veredicto Investigacion::investigar (bus::Comisaria& c, int lugarDet, Sintoma pe
     // Síntoma automático. Primero lo que está mal en cualquier género: la mezcla que
     // se cae en mono, o picos que pasan 0 dBFS por 3 dB o más (el Detective va primero
     // en el master, así que ahí todavía no actuó el limitador: tendría que bajarlos
-    // eso, y se nota en los golpes). Si no, la banda que más se pasa de la pendiente
-    // esperada para el código penal.
+    // eso, y se nota en los golpes). Esto se decide sólo con el master, antes de leer
+    // las pistas, porque los síntomas estéreo necesitan también su lateral.
     Sintoma sintoma = pedido;
     if (sintoma == Sintoma::automatico)
     {
@@ -829,41 +830,6 @@ Veredicto Investigacion::investigar (bus::Comisaria& c, int lugarDet, Sintoma pe
         {
             sintoma = gravedadMono >= gravedadPicos ? Sintoma::caeEnMono : Sintoma::limitador;
             v.excesoDb = sintoma == Sintoma::caeEnMono ? mono.perdidaDb : v.picoDb;
-        }
-        else
-        {
-            auto densidad = [&] (float lo, float hi)
-            {
-                double e = 0;
-                const int b0 = binDe (lo, sr), b1 = binDe (hi, sr);
-                for (size_t f = 0; f < master.size(); ++f)
-                    if (validos[f])
-                        for (int k = b0; k <= b1; ++k)
-                            e += std::norm (master[f][(size_t) k]);
-                return aDb (e) - 10.0f * std::log10 (std::max (0.1f, std::log2 (hi / lo)));
-            };
-            // Línea de referencia: pendiente del género, ajustada al nivel de la mezcla.
-            double suma = 0;
-            int n = 0;
-            for (float oct = 62.5f; oct <= 8000.0f; oct *= 2.0f)
-            {
-                suma += densidad (oct / 1.414f, oct * 1.414f) - codigo.pendienteDbOct * std::log2 (oct / 1000.0f);
-                ++n;
-            }
-            const double base = suma / n;
-            float peor = -1000.0f;
-            for (auto s : { Sintoma::barro, Sintoma::chillido, Sintoma::sibilancia, Sintoma::retumbe })
-            {
-                const auto info = infoSintoma (s);
-                const float centro = std::sqrt (info.loHz * info.hiHz);
-                const float exceso = densidad (info.loHz, info.hiHz) - (float) (base + codigo.pendienteDbOct * std::log2 (centro / 1000.0f));
-                if (exceso > peor)
-                {
-                    peor = exceso;
-                    sintoma = s;
-                }
-            }
-            v.excesoDb = peor;
         }
         v.sintomaAutomatico = true;
     }
@@ -919,6 +885,90 @@ Veredicto Investigacion::investigar (bus::Comisaria& c, int lugarDet, Sintoma pe
     const int bAncho0 = binDe (40, sr), bAncho1 = binDe (std::min (16000.0, sr * 0.45), sr);
     const auto ganancias = estimarGanancias (pistas, master, bAncho0, bAncho1);
 
+    // Cuadros donde la voz canta: tiene energía en la banda (a 20 dB de su máximo).
+    auto cuadrosConVoz = [&] (int k0, int k1)
+    {
+        std::vector<bool> canta ((size_t) totalCuadros, false);
+        if (lugarVictima < 0)
+            return canta;
+        std::vector<double> energiaVoz ((size_t) totalCuadros, 0.0);
+        double maxVoz = 0;
+        for (int f = 0; f < totalCuadros; ++f)
+        {
+            if (! validos[(size_t) f] || pistas[(size_t) lugarVictima][(size_t) f].empty())
+                continue;
+            for (int k = k0; k <= k1; ++k)
+                energiaVoz[(size_t) f] += std::norm (pistas[(size_t) lugarVictima][(size_t) f][(size_t) k]);
+            maxVoz = std::max (maxVoz, energiaVoz[(size_t) f]);
+        }
+        for (int f = 0; f < totalCuadros; ++f)
+            canta[(size_t) f] = validos[(size_t) f] && energiaVoz[(size_t) f] > maxVoz * 0.01;
+        return canta;
+    };
+
+    // Segunda etapa del automático, ya con las pistas: si la voz no es dueña de su
+    // propia banda mientras canta, la tapan. Si no, la banda que más se pasa de la
+    // pendiente esperada para el código penal.
+    if (sintoma == Sintoma::automatico)
+    {
+        bool tapada = false;
+        if (lugarVictima < 0)
+            v.vozEnSuBanda = -1.0f;
+        else
+        {
+            const auto info = infoSintoma (Sintoma::tapaLaVoz);
+            const int k0 = binDe (info.loHz, sr), k1 = binDe (info.hiHz, sr);
+            const auto canta = cuadrosConVoz (k0, k1);
+            if (std::find (canta.begin(), canta.end(), true) != canta.end())
+            {
+                const auto partes = proyectar (pistas, master, ganancias, canta, k0, k1);
+                v.vozEnSuBanda = (float) partes[(size_t) lugarVictima];
+                tapada = v.vozEnSuBanda < kVozSola;
+            }
+        }
+        if (tapada)
+        {
+            sintoma = Sintoma::tapaLaVoz;
+            const float voz = juce::jmax (1.0f, v.vozEnSuBanda);
+            v.excesoDb = 10.0f * std::log10 ((100.0f - voz) / voz); // cuánto más fuerte suena el resto
+        }
+        else
+        {
+            auto densidad = [&] (float lo, float hi)
+            {
+                double e = 0;
+                const int b0 = binDe (lo, sr), b1 = binDe (hi, sr);
+                for (size_t f = 0; f < master.size(); ++f)
+                    if (validos[f])
+                        for (int k = b0; k <= b1; ++k)
+                            e += std::norm (master[f][(size_t) k]);
+                return aDb (e) - 10.0f * std::log10 (std::max (0.1f, std::log2 (hi / lo)));
+            };
+            // Línea de referencia: pendiente del género, ajustada al nivel de la mezcla.
+            double suma = 0;
+            int n = 0;
+            for (float oct = 62.5f; oct <= 8000.0f; oct *= 2.0f)
+            {
+                suma += densidad (oct / 1.414f, oct * 1.414f) - codigo.pendienteDbOct * std::log2 (oct / 1000.0f);
+                ++n;
+            }
+            const double base = suma / n;
+            float peor = -1000.0f;
+            for (auto s : { Sintoma::barro, Sintoma::chillido, Sintoma::sibilancia, Sintoma::retumbe })
+            {
+                const auto info = infoSintoma (s);
+                const float centro = std::sqrt (info.loHz * info.hiHz);
+                const float exceso = densidad (info.loHz, info.hiHz) - (float) (base + codigo.pendienteDbOct * std::log2 (centro / 1000.0f));
+                if (exceso > peor)
+                {
+                    peor = exceso;
+                    sintoma = s;
+                }
+            }
+            v.excesoDb = peor;
+        }
+    }
+
     v.sintoma = sintoma;
     v.info = infoSintoma (sintoma);
 
@@ -956,20 +1006,11 @@ Veredicto Investigacion::investigar (bus::Comisaria& c, int lugarDet, Sintoma pe
             v.error = T ("Para \"Tapa la voz\" necesito la Víctima en la voz principal.");
             return v;
         }
-        std::vector<double> energiaVoz ((size_t) totalCuadros, 0.0);
-        double maxVoz = 0;
-        for (int f = 0; f < totalCuadros; ++f)
-        {
-            if (! validos[(size_t) f] || pistas[(size_t) lugarVictima][(size_t) f].empty())
-                continue;
-            for (int k = b0; k <= b1; ++k)
-                energiaVoz[(size_t) f] += std::norm (pistas[(size_t) lugarVictima][(size_t) f][(size_t) k]);
-            maxVoz = std::max (maxVoz, energiaVoz[(size_t) f]);
-        }
+        const auto canta = cuadrosConVoz (b0, b1);
         int quedan = 0;
         for (int f = 0; f < totalCuadros; ++f)
         {
-            validos[(size_t) f] = validos[(size_t) f] && energiaVoz[(size_t) f] > maxVoz * 0.01;
+            validos[(size_t) f] = canta[(size_t) f];
             quedan += validos[(size_t) f] ? 1 : 0;
         }
         if (quedan == 0)
@@ -1110,7 +1151,9 @@ Veredicto Investigacion::investigar (bus::Comisaria& c, int lugarDet, Sintoma pe
     // Informe a máquina
     juce::String t;
     t << v.info.nombre.toUpperCase() << " (" << rangoHz (v.info.loHz, v.info.hiHz) << ")";
-    if (v.sintomaAutomatico)
+    if (v.sintomaAutomatico && sintoma == Sintoma::tapaLaVoz)
+        t << T (" · detectado solo, la voz es sólo el ") << juce::roundToInt (v.vozEnSuBanda) << T ("% de su banda mientras canta");
+    else if (v.sintomaAutomatico)
         t << T (" · detectado solo, ") << textoDb (v.excesoDb, 1, true) << T (" sobre lo esperado para ") << codigo.nombre;
     t << ":\n";
     juce::StringArray partes;
