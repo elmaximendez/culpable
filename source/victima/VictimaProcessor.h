@@ -3,6 +3,8 @@
 #include "../core/Comisaria.h"
 #include "../core/Cuadrador.h"
 #include "../core/Perfiles.h"
+#include "../core/Ecualizador.h"
+#include "Dinamica.h"
 #include "Forense.h"
 
 #include <mutex>
@@ -67,6 +69,11 @@ public:
     void cancelarInvestigacion();
     double segundosEscuchados() const { return segundosGrabados.load(); }
     bool estaSonando() const { return reproduciendoAhora.load(); }
+    /** Dónde está el cabezal del DAW (muestras de línea de tiempo), sonando o parado. */
+    int64_t cabezal() const { return posicionCabezal.load (std::memory_order_relaxed); }
+    bool hayCabezal() const { return cabezalValido.load (std::memory_order_relaxed); }
+    /** Nivel de la toma entera, para dibujar la línea de tiempo. */
+    const std::vector<TramoHuella>& huellaToma() const { return huella; }
 
     std::vector<Evidencia>& evidencias() { return caso; }
     const PerfilVoz& perfil() const { return perfilVoz; }
@@ -98,9 +105,45 @@ public:
 
     const CodigoPenal& codigo() const { return codigosPenales()[(size_t) juce::jlimit (0, 5, genero)]; }
     void cambiarGenero (int g);
+    /** true mientras hay un Detective en el master dictando el código penal. */
+    bool codigoDelDetective() const { return codigoDictado; }
     juce::String resumen() const;
 
+    // --- Escena del crimen: EQ con personalidades -------------------------------
+    juce::AudioProcessorValueTreeState parametros;
+    eq::Ajustes ajustesEq() const { return lectorEq.leer(); }
+    /** Lo que dictó el Detective y está cargado en el EQ (vacío si no hay). */
+    const juce::String& sentenciaEqDetective() const { return textoSentenciaEq; }
+    bool eqEnApelacion() const { return comisaria->ok() && hayAntesEq && comisaria->eqSuspendida(); }
+
+    // --- La cadena (solapas) ----------------------------------------------------
+    cadena::Ajustes ajustesCadena() const { return lectorCadena.leer(); }
+    cadena::Orden orden() const { return cadena::desempacar (ordenEmpacado.load()); }
+    void setOrden (const cadena::Orden& o);
+    float reduccionCompresorDb() const { return compresor.reduccionDb(); }
+    float reduccionLimitadorDb() const { return limitador.reduccionDb(); }
+    float gananciaDinamicaEq (int i) const { return motorEq.gananciaDinamica (i); }
+
+    /** Antes y después de toda la cadena, al mismo volumen. */
+    void setAntesCadena (bool a) { antesCadena.store (a); sendChangeMessage(); }
+    bool antesDeLaCadena() const { return antesCadena.load(); }
+    float compensacionCadenaDb() const { return compCadenaDb.load(); }
+
+    /** Propone la cadena entera según cómo se mueve la voz antes de la cadena. */
+    void proponerCadena();
+    void deshacerPropuesta();
+    bool puedeDeshacerPropuesta() const { return hayAntesPropuesta; }
+    const juce::String& textoPropuesta() const { return propuestaTexto; }
+
+    // --- Dinámica por banda -----------------------------------------------------
+    /** Cómo se mueve lo que sale (después de la cadena). */
+    const Dinamica::Informe& dinamica() const { return informeDinamica; }
+    /** Cómo llega (antes de la cadena): con esto se propone. */
+    const Dinamica::Informe& dinamicaEntrada() const { return informeEntrada; }
+    void medirDinamicaDeNuevo();
+
 private:
+    void revisarSentenciaEq();
     void timerCallback() override;
     void reconstruirPlan();
     void publicarEnComisaria();
@@ -146,6 +189,8 @@ private:
 
     // Estado general
     std::atomic<bool> reproduciendoAhora { false };
+    std::atomic<int64_t> posicionCabezal { 0 };
+    std::atomic<bool> cabezalValido { false };
     std::atomic<bool> antes { false };
     std::atomic<bool> alterada { false };
     std::atomic<double> segundosGrabados { 0.0 };
@@ -176,6 +221,38 @@ private:
     Biquad eqFiltro;
     float eqDbActual = 0, eqHzActual = 3000;
     int contadorPublicacion = 0;
+
+    eq::Lector lectorEq;
+    eq::Motor motorEq;
+    juce::SpinLock candadoAntesEq;
+    eq::Ajustes antesEq;          // cómo estaba el EQ antes de la sentencia del Detective
+    bool hayAntesEq = false;
+    std::atomic<bool> antesEqListo { false };
+    uint32_t seqEqVista = 0;
+    uint32_t seqCodigoVista = 0;
+    bool codigoDictado = false;
+    void revisarCodigoPenal();
+    juce::String textoSentenciaEq;
+
+    Dinamica medidor, medidorEntrada;
+    Dinamica::Informe informeDinamica, informeEntrada;
+
+    cadena::Lector lectorCadena;
+    cadena::Compresor compresor;
+    cadena::Saturador saturador;
+    cadena::Limitador limitador;
+    std::atomic<uint32_t> ordenEmpacado { cadena::empacar (cadena::ordenPorDefecto()) };
+    juce::AudioBuffer<float> seco;
+    std::vector<float> monoSeco;
+    std::atomic<bool> antesCadena { false };
+    std::atomic<float> compCadenaDb { 0.0f };
+    double potSeco = 0, potMojado = 0;
+
+    cadena::Ajustes antesPropuesta;
+    cadena::Orden ordenAntesPropuesta = cadena::ordenPorDefecto();
+    bool hayAntesPropuesta = false;
+    juce::String propuestaTexto;
+    int contadorDinamica = 0;
     bool alteradaAvisada = false;
     int version = 0;
 

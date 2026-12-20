@@ -18,6 +18,7 @@ TestigoEditor::TestigoEditor (TestigoProcessor& p) : AudioProcessorEditor (p), p
     addAndMakeVisible (nombre);
 
     posicion.addItem (T ("Pista (último en la cadena)"), 1);
+    posicion.addItem (T ("Bus o grupo (junta varias pistas)"), 5);
     posicion.addItem (T ("Retorno de reverb o delay"), 2);
     posicion.addItem (T ("Coros o dobles de la voz"), 3);
     posicion.addItem (T ("Beat (el instrumental entero)"), 4);
@@ -31,10 +32,17 @@ TestigoEditor::TestigoEditor (TestigoProcessor& p) : AudioProcessorEditor (p), p
         else if (id == 2) proc.setPosicion (bus::posRetorno, 1);
         else if (id == 3) proc.setPosicion (bus::posCoros, 1);
         else if (id == 4) proc.setPosicion (bus::posBeat, 1);
+        else if (id == 5) proc.setPosicion (bus::posBus, 1);
         else proc.setPosicion (bus::posCadenaVoz, id - 10);
     };
-    posicion.setTooltip (T ("Dónde está este Testigo. En la cadena de la voz: el paso 1 va primero (la toma cruda); la Víctima va al final."));
+    posicion.setTooltip (T ("Dónde está este Testigo. En un bus (por ejemplo el de batería) no hace falta un Testigo en cada pista: "
+                            "el Detective acusa al bus entero. En la cadena de la voz, el paso 1 va primero (la toma cruda) y la Víctima al final."));
     addAndMakeVisible (posicion);
+
+    tipo.onChange = [this] { proc.setTipo (tipo.getSelectedId() == 1 ? -1 : tipo.getSelectedId() - 2); };
+    tipo.setTooltip (T ("Qué tiene adentro este canal. Si hay un bus de un tipo, las pistas de ese mismo tipo "
+                        "no se cuentan aparte (ya entran al master por el bus)."));
+    addAndMakeVisible (tipo);
 
     apelar.setClickingTogglesState (true);
     apelar.setTooltip (T ("Apelar: escuchar cómo estaba antes de la sentencia"));
@@ -45,7 +53,7 @@ TestigoEditor::TestigoEditor (TestigoProcessor& p) : AudioProcessorEditor (p), p
     addAndMakeVisible (anular);
 
     proc.addChangeListener (this);
-    setSize (340, 200);
+    setSize (340, 240);
     sincronizar();
     startTimerHz (20);
 }
@@ -75,8 +83,16 @@ void TestigoEditor::sincronizar()
 {
     nombre.setText (proc.nombre(), juce::dontSendNotification);
     const int id = proc.posicion == bus::posPista ? 1 : proc.posicion == bus::posRetorno ? 2
-                 : proc.posicion == bus::posCoros ? 3 : proc.posicion == bus::posBeat ? 4 : 10 + proc.paso;
+                 : proc.posicion == bus::posCoros ? 3 : proc.posicion == bus::posBeat ? 4
+                 : proc.posicion == bus::posBus ? 5 : 10 + proc.paso;
     posicion.setSelectedId (id, juce::dontSendNotification);
+
+    tipo.clear (juce::dontSendNotification);
+    tipo.addItem (T ("Tipo: ") + bus::nombreTipoCanal (bus::adivinarTipoCanal (proc.nombre())) + T (" (por el nombre)"), 1);
+    for (int t = 0; t < bus::cantidadTipos; ++t)
+        tipo.addItem (T ("Tipo: ") + bus::nombreTipoCanal (t), t + 2);
+    tipo.setSelectedId (proc.tipoManual < 0 ? 1 : proc.tipoManual + 2, juce::dontSendNotification);
+    tipo.setVisible (proc.posicion != bus::posCadenaVoz);
     apelar.setVisible (proc.haySentencia());
     anular.setVisible (proc.haySentencia());
     apelar.setToggleState (proc.sentenciaSuspendida(), juce::dontSendNotification);
@@ -129,6 +145,8 @@ void TestigoEditor::resized()
     nombre.setBounds (r.removeFromTop (26).translated (-4, 0));
     r.removeFromTop (6);
     posicion.setBounds (r.removeFromTop (32));
+    r.removeFromTop (6);
+    tipo.setBounds (r.removeFromTop (32));
     r.removeFromTop (10);
     medidor = r.removeFromTop (6);
     r.removeFromTop (10);

@@ -43,6 +43,8 @@ endif()
 
 set(CULPABLE_CORE
     source/core/Comisaria.cpp
+    source/core/Ecualizador.cpp
+    source/core/Cadena.cpp
     source/core/Estilo.cpp)
 
 function(culpable_configurar destino)
@@ -79,7 +81,9 @@ target_sources(CulpableVictima PRIVATE ${CULPABLE_CORE}
     source/victima/Forense.cpp
     source/victima/VictimaProcessor.cpp
     source/victima/VictimaEditor.cpp
-    source/victima/SalaEvidencias.cpp)
+    source/victima/LineaDeEses.cpp
+    source/victima/Dinamica.cpp
+    source/victima/EscenaEq.cpp)
 culpable_configurar(CulpableVictima)
 
 # --- Testigo: último en cada pista, en retornos y entre plugins de la voz ----
@@ -129,6 +133,9 @@ if(CULPABLE_TESTS)
     target_sources(CulpablePruebas PRIVATE
         tests/Pruebas.cpp
         source/core/Comisaria.cpp
+        source/core/Ecualizador.cpp
+        source/core/Cadena.cpp
+        source/victima/Dinamica.cpp
         source/victima/Letra.cpp
         source/victima/Forense.cpp
         source/detective/Investigacion.cpp
@@ -147,7 +154,9 @@ if(CULPABLE_TESTS)
         source/victima/Forense.cpp
         source/victima/VictimaProcessor.cpp
         source/victima/VictimaEditor.cpp
-        source/victima/SalaEvidencias.cpp
+        source/victima/LineaDeEses.cpp
+        source/victima/Dinamica.cpp
+        source/victima/EscenaEq.cpp
         source/testigo/TestigoProcessor.cpp
         source/testigo/TestigoEditor.cpp
         source/detective/Investigacion.cpp

@@ -64,6 +64,8 @@ juce::Font fuente (float px, Peso peso = Peso::regular);
 /** Compatibilidad con el código anterior: ahora todo es Inter. */
 inline juce::Font maquina (float alto, bool negrita = false) { return fuente (alto, negrita ? Peso::semi : Peso::regular); }
 inline juce::Font titulo (float alto) { return fuente (alto, Peso::semi); }
+/** Rótulo chico (los títulos de grupo en la cadena): semi, con un poco de aire entre letras. */
+inline juce::Font rotulo (float alto) { return fuente (alto + 0.5f, Peso::semi).withExtraKerningFactor (0.04f); }
 
 // ---------------------------------------------------------------------------
 // Botones: el aspecto sale de la propiedad "tono" del botón.
@@ -96,6 +98,9 @@ public:
     void drawTextEditorOutline (juce::Graphics&, int w, int h, juce::TextEditor&) override;
     void drawLinearSlider (juce::Graphics&, int x, int y, int w, int h, float pos, float min, float max,
                            juce::Slider::SliderStyle, juce::Slider&) override;
+    /** Perilla. Con la propiedad "bipolar" el arco sale del centro (para ±dB); con "acento"
+        (un color en ARGB) el arco toma ese color. */
+    void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos, float a0, float a1, juce::Slider&) override;
     void drawScrollbar (juce::Graphics&, juce::ScrollBar&, int x, int y, int w, int h, bool vertical,
                         int thumbPos, int thumbSize, bool resaltado, bool apretado) override;
     int getDefaultScrollbarWidth() override { return 8; }
@@ -118,6 +123,16 @@ void dibujarTarjeta (juce::Graphics& g, juce::Rectangle<float> r, float radio = 
 void dibujarTarjetaTinta (juce::Graphics& g, juce::Rectangle<float> r, float radio = kRadioTarjeta);
 /** Ficha de vidrio esmerilado, para lo que flota sobre un panel. */
 void dibujarVidrio (juce::Graphics& g, juce::Rectangle<float> r, float radio);
+
+/** Sombra suave debajo de un rectángulo redondeado. */
+void dibujarSombra (juce::Graphics& g, juce::Rectangle<float> r, float radio = kRadioCampo, float fuerza = 1.0f);
+/** Pantalla: campo hundido (para curvas y medidores) con un tinte opcional del color dado. */
+void dibujarPantalla (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour brillo = juce::Colours::transparentBlack,
+                      float radio = kRadioCampo);
+/** Módulo: grupo de perillas dentro de una tarjeta. */
+void dibujarModulo (juce::Graphics& g, juce::Rectangle<float> r, float radio = kRadioCampo);
+/** Halo circular de luz. */
+void dibujarHalo (juce::Graphics& g, juce::Point<float> centro, float radio, juce::Colour c, float alfa = 0.35f);
 
 /** Título de tarjeta (16 px, medio) con una nota opcional en gris a la derecha. */
 void dibujarTituloTarjeta (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& t,

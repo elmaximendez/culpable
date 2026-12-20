@@ -318,9 +318,10 @@ void DetectiveEditor::dibujarEscena (juce::Graphics& g, juce::Rectangle<float> r
 
     const auto etiqueta = T ("Evidencia #") + juce::String (proc.numeroEvidencia()).paddedLeft ('0', 2)
                         + (v.ok ? T (" · ") + formatoTiempoMs ((double) v.posFin / v.sampleRate) : juce::String());
-    dibujarEtiqueta (g, { cab.getRight() - anchoEtiqueta (etiqueta), cab.getCentreY() }, etiqueta, color::texto);
+    auto fila = c.removeFromTop (30.0f);
+    dibujarEtiqueta (g, { fila.getX(), fila.getCentreY() + 2.0f }, etiqueta, color::texto);
 
-    auto onda = c.withTrimmedTop (8.0f);
+    auto onda = c.withTrimmedTop (4.0f);
     if (! picos.empty())
     {
         const float ancho = onda.getWidth() / (float) picos.size();
@@ -353,7 +354,8 @@ void DetectiveEditor::dibujarForense (juce::Graphics& g, juce::Rectangle<float> 
 
     const float fScan = fase (0.0f, kScanFin);
     const float fZoom = fase (kScanFin, kEnhanceFin);
-    auto area = c.withTrimmedTop (8.0f);
+    auto fila = c.removeFromTop (30.0f);
+    auto area = c.withTrimmedTop (4.0f);
 
     // Rango visible: de todo el espectro (20 Hz–20 kHz) al zoom sobre la banda.
     const float lo0 = std::log10 (20.0f), hi0 = std::log10 ((float) std::min (20000.0, v.sampleRate * 0.45));
@@ -398,7 +400,7 @@ void DetectiveEditor::dibujarForense (juce::Graphics& g, juce::Rectangle<float> 
     if (fZoom >= 1.0f)
     {
         const auto t = v.info.nombre + T (" · ") + textoHz (v.info.loHz) + T ("–") + textoHz (v.info.hiHz);
-        dibujarEtiqueta (g, { cab.getRight() - anchoEtiqueta (t), cab.getCentreY() }, t, color::rojo);
+        dibujarEtiqueta (g, { fila.getX(), fila.getCentreY() + 2.0f }, t, color::rojo);
     }
 }
 

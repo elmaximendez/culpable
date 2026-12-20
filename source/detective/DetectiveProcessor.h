@@ -47,14 +47,14 @@ public:
     int testigosConectados() const;
 
     void ejecutarSentencia();
-    bool sentenciaEjecutada() const { return ! ejecutadas.empty(); }
+    bool sentenciaEjecutada() const { return ! ejecutadas.empty() || eqEjecutado; }
     void apelar (bool escucharAntes);
     bool escuchandoAntes() const { return antes.load(); }
     float compensacionAntesDb() const { return compensacionDb; }
     void deshacer();
 
     int sintoma = -1; // Sintoma::automatico
-    int genero = 0;
+    int genero = 0; // código penal: se dicta a todas las Víctimas de la sesión
     bool sobrio = false;
     int vista = 0; // pestaña: 0 ¡ALTO!, 1 Patrulla, 2 Reconstrucción, 3 Tablero
 
@@ -71,6 +71,7 @@ private:
     std::shared_ptr<bus::Comisaria> comisaria;
     int lugar = -1;
     std::unique_ptr<Patrulla> patrullero;
+    int generoDictado = -1;
     Cuadrador cuadrador;
     std::vector<float> mono, lado;
     double sr = 48000.0;
@@ -89,6 +90,7 @@ private:
     Veredicto ultimo;
     int evidencia = 0;
     std::vector<std::pair<int, bus::DatosSentencia>> ejecutadas;
+    bool eqEjecutado = false; // le dictó un EQ a la Víctima
     std::atomic<bool> antes { false };
     std::atomic<float> gananciaAntes { 1.0f };
     float compensacionDb = 0.0f;

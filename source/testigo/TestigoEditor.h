@@ -26,7 +26,7 @@ private:
     TestigoProcessor& proc;
     estilo::LookAndFeel laf;
     juce::Label nombre;
-    juce::ComboBox posicion;
+    juce::ComboBox posicion, tipo;
     juce::TextButton apelar { "Antes" }, anular { "Anular" };
     juce::Rectangle<int> medidor, zonaSentencia;
     int versionTemaVista = -1, ticks = 0;

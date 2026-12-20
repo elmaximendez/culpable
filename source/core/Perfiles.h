@@ -16,17 +16,18 @@ struct CodigoPenal
     float tolAsperezaDb; // vocales que raspan en 2–5 kHz
     float pendienteDbOct;// brillo esperado de la mezcla (para detectar síntomas solo)
     float espacioDb;     // asfixia: cuánto más fuerte que el resto tiene que estar la voz entre 1 y 4 kHz
+    float dinamicaDb;    // cuánto más (+) o menos (−) rango dinámico por banda se tolera
 };
 
 inline const std::array<CodigoPenal, 6>& codigosPenales()
 {
     static const std::array<CodigoPenal, 6> c { {
-        { "Pop",             0.0f, 3.0f, -4.0f, -4.0f, 3.0f },
-        { "Trap",            3.0f, 5.0f, -2.0f, -3.5f, 4.0f },
-        { "R&B",            -3.0f, 1.0f, -6.0f, -4.5f, 3.0f },
-        { "Rock",            1.0f, 4.0f, -3.0f, -4.0f, 0.0f },
-        { "Reggaeton",       2.0f, 4.0f, -3.0f, -3.5f, 3.0f },
-        { "Acustico / folk",-2.0f, 2.0f, -5.0f, -5.0f, 4.0f },
+        { "Pop",             0.0f, 3.0f, -4.0f, -4.0f, 3.0f, -1.0f },
+        { "Trap",            3.0f, 5.0f, -2.0f, -3.5f, 4.0f, -2.0f },
+        { "R&B",            -3.0f, 1.0f, -6.0f, -4.5f, 3.0f,  0.0f },
+        { "Rock",            1.0f, 4.0f, -3.0f, -4.0f, 0.0f,  0.0f },
+        { "Reggaeton",       2.0f, 4.0f, -3.0f, -3.5f, 3.0f, -2.0f },
+        { "Acustico / folk",-2.0f, 2.0f, -5.0f, -5.0f, 4.0f,  3.0f },
     } };
     return c;
 }

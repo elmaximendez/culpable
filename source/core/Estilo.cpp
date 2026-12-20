@@ -287,7 +287,7 @@ void LookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, 
 
     g.setColour (c);
     g.setFont (getTextButtonFont (b, b.getHeight()));
-    g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (12, 0), juce::Justification::centred, 1, 0.85f);
+    g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (std::min (12, b.getWidth() / 8), 0), juce::Justification::centred, 1, 0.85f);
 }
 
 void LookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool resaltado, bool)
@@ -354,11 +354,40 @@ void LookAndFeel::drawTextEditorOutline (juce::Graphics& g, int w, int h, juce::
         g.setColour (t.findColour (juce::TextEditor::focusedOutlineColourId));
         g.drawRoundedRectangle (juce::Rectangle<float> ((float) w, (float) h).reduced (1.0f), kRadioCampo, 1.6f);
     }
+    else if (! t.isMultiLine())
+    {
+        // Los campos de una línea van como los combos: píldora blanca con borde fino.
+        g.setColour (color::linea);
+        g.drawRoundedRectangle (juce::Rectangle<float> ((float) w, (float) h).reduced (0.5f), std::min (kRadioCampo, (float) h * 0.5f), 1.0f);
+    }
 }
 
 void LookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float, float,
                                     juce::Slider::SliderStyle estilo, juce::Slider& s)
 {
+    if (estilo == juce::Slider::LinearHorizontal)
+    {
+        // Control horizontal de "cuánto se baja": píldora fina, lo bajado en rojo desde la derecha.
+        const float cy = (float) y + (float) h * 0.5f;
+        auto pista = juce::Rectangle<float> ((float) x, cy - 2.5f, (float) w, 5.0f);
+        g.setColour (color::superficie2.interpolatedWith (color::suave, 0.12f));
+        g.fillRoundedRectangle (pista, 2.5f);
+        const float topeX = (float) s.getPositionOfValue (s.getMaximum());
+        if (pos < topeX - 1.0f)
+        {
+            g.setColour (color::rojo.withMultipliedAlpha (s.isEnabled() ? 0.9f : 0.4f));
+            g.fillRoundedRectangle (juce::Rectangle<float>::leftTopRightBottom (pos, pista.getY(), topeX, pista.getBottom()), 2.5f);
+        }
+        auto perilla = juce::Rectangle<float> (16.0f, 16.0f).withCentre ({ pos, cy });
+        juce::Path p;
+        p.addEllipse (perilla);
+        juce::DropShadow (color::sombra, 6, { 0, 2 }).drawForPath (g, p);
+        g.setColour (s.isEnabled() ? color::superficie : color::superficie2);
+        g.fillPath (p);
+        g.setColour (s.isMouseOverOrDragging() ? color::suave : color::linea.interpolatedWith (color::suave, 0.25f));
+        g.strokePath (p, juce::PathStrokeType (1.0f));
+        return;
+    }
     if (estilo != juce::Slider::LinearVertical)
     {
         LookAndFeel_V4::drawLinearSlider (g, x, y, w, h, pos, 0, 0, estilo, s);
@@ -395,6 +424,55 @@ void LookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int 
     g.strokePath (p, juce::PathStrokeType (1.0f));
     g.setColour (pos > topeY + 1.0f ? color::rojo : color::suave);
     g.fillRoundedRectangle (perilla.withSizeKeepingCentre (12.0f, 2.0f), 1.0f);
+}
+
+void LookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float a0, float a1, juce::Slider& s)
+{
+    auto r = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (3.0f);
+    const float d = std::min (r.getWidth(), r.getHeight());
+    auto c = r.withSizeKeepingCentre (d, d);
+    const auto centro = c.getCentre();
+    const float radioArco = d * 0.5f - 2.0f;
+    const bool bipolar = (bool) s.getProperties().getWithDefault ("bipolar", false);
+    auto acento = color::cta;
+    if (s.getProperties().contains ("acento"))
+        acento = juce::Colour ((juce::uint32) (juce::int64) s.getProperties()["acento"]);
+    if (! s.isEnabled())
+        acento = acento.withMultipliedAlpha (0.4f);
+
+    // Riel
+    juce::Path riel;
+    riel.addCentredArc (centro.x, centro.y, radioArco, radioArco, 0.0f, a0, a1, true);
+    g.setColour (color::superficie2.interpolatedWith (color::suave, 0.15f));
+    g.strokePath (riel, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    // Valor
+    const float angulo = a0 + pos * (a1 - a0);
+    const float desde = bipolar ? (a0 + a1) * 0.5f : a0;
+    if (std::abs (angulo - desde) > 0.01f)
+    {
+        juce::Path arco;
+        arco.addCentredArc (centro.x, centro.y, radioArco, radioArco, 0.0f, std::min (desde, angulo), std::max (desde, angulo), true);
+        g.setColour (acento);
+        g.strokePath (arco, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+
+    // Cuerpo
+    auto cuerpo = c.reduced (d * 0.2f);
+    juce::Path pc;
+    pc.addEllipse (cuerpo);
+    juce::DropShadow (color::sombra.withMultipliedAlpha (0.7f), 6, { 0, 2 }).drawForPath (g, pc);
+    g.setColour (color::superficie);
+    g.fillPath (pc);
+    g.setColour (s.isMouseOverOrDragging() ? color::suave.withAlpha (0.6f) : color::linea);
+    g.strokePath (pc, juce::PathStrokeType (1.0f));
+
+    // Indicador
+    const float ri = cuerpo.getWidth() * 0.5f;
+    const juce::Point<float> p0 (centro.x + std::sin (angulo) * ri * 0.25f, centro.y - std::cos (angulo) * ri * 0.25f);
+    const juce::Point<float> p1 (centro.x + std::sin (angulo) * ri * 0.78f, centro.y - std::cos (angulo) * ri * 0.78f);
+    g.setColour (color::texto);
+    g.drawLine ({ p0, p1 }, 2.0f);
 }
 
 void LookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar&, int x, int y, int w, int h, bool vertical,
@@ -489,6 +567,39 @@ void dibujarVidrio (juce::Graphics& g, juce::Rectangle<float> r, float radio)
     g.fillRoundedRectangle (r, radio);
     g.setColour (temaOscuro() ? juce::Colours::white.withAlpha (0.1f) : juce::Colours::white.withAlpha (0.9f));
     g.drawRoundedRectangle (r.reduced (0.5f), radio, 1.0f);
+}
+
+void dibujarSombra (juce::Graphics& g, juce::Rectangle<float> r, float radio, float fuerza)
+{
+    juce::DropShadow (color::sombra.withMultipliedAlpha (0.5f * fuerza), 12, { 0, 4 }).drawForPath (g, redondeado (r.reduced (3.0f, 2.0f), radio));
+}
+
+void dibujarPantalla (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour brillo, float radio)
+{
+    g.setColour (color::superficie2);
+    g.fillRoundedRectangle (r, radio);
+    if (! brillo.isTransparent())
+    {
+        g.saveState();
+        g.reduceClipRegion (redondeado (r, radio));
+        mancha (g, r, 0.5f, 1.0f, 0.8f, 1.1f, brillo, 0.9f);
+        g.restoreState();
+    }
+    g.setColour (color::linea.withAlpha (0.8f));
+    g.drawRoundedRectangle (r.reduced (0.5f), radio, 1.0f);
+}
+
+void dibujarModulo (juce::Graphics& g, juce::Rectangle<float> r, float radio)
+{
+    g.setColour (color::superficie2.withAlpha (temaOscuro() ? 0.6f : 0.55f));
+    g.fillRoundedRectangle (r, radio);
+}
+
+void dibujarHalo (juce::Graphics& g, juce::Point<float> c, float radio, juce::Colour col, float alfa)
+{
+    g.setGradientFill (juce::ColourGradient (col.withAlpha (alfa * (temaOscuro() ? 1.0f : 0.6f)), c.x, c.y,
+                                             col.withAlpha (0.0f), c.x + radio, c.y, true));
+    g.fillEllipse (juce::Rectangle<float> (radio * 2.0f, radio * 2.0f).withCentre (c));
 }
 
 void dibujarTituloTarjeta (juce::Graphics& g, juce::Rectangle<float> r, const juce::String& t, const juce::String& nota, juce::Colour c)
@@ -605,6 +716,23 @@ void MaquinaDeEscribir::timerCallback()
     repaint();
 }
 
+namespace
+{
+/** toLowerCase depende del locale y en algunos sistemas deja las vocales con tilde en mayúscula. */
+juce::String minusculas (const juce::String& t)
+{
+    const juce::String may = T ("ÁÉÍÓÚÑÜ"), min = T ("áéíóúñü");
+    juce::String r;
+    for (auto p = t.getCharPointer(); ! p.isEmpty(); ++p)
+    {
+        const auto ch = *p;
+        const int i = may.indexOfChar (ch);
+        r += i >= 0 ? min[i] : juce::CharacterFunctions::toLowerCase (ch);
+    }
+    return r;
+}
+} // namespace
+
 void MaquinaDeEscribir::paint (juce::Graphics& g)
 {
     const auto c = tintaFija ? tintaColor : sobreTinta ? color::sobreTinta : color::texto;
@@ -622,7 +750,7 @@ void MaquinaDeEscribir::paint (juce::Graphics& g)
         const bool vineta = l.trimStart().startsWith (juce::String::fromUTF8 ("·")) || l.trimStart().startsWith ("-");
         juce::String txt = l;
         if (subtitulo && l == l.toUpperCase())
-            txt = l.substring (0, 1) + l.substring (1).toLowerCase();
+            txt = l.substring (0, 1) + minusculas (l.substring (1));
         s.append (txt + (i < lineas.size() - 1 ? "\n" : ""),
                   fuente (altoLetra, subtitulo ? Peso::semi : Peso::regular),
                   vineta ? c.interpolatedWith (cSuave, 0.1f) : c);
