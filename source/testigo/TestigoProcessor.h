@@ -71,7 +71,7 @@ private:
     int lugar = -1;
     juce::String nombreHost, nombreManual;
     Cuadrador cuadrador;
-    std::vector<float> mono;
+    std::vector<float> mono, lado;
     double sr = 48000.0;
 
     bus::DatosSentencia sentencia;

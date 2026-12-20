@@ -436,8 +436,8 @@ void VictimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     if (comisaria->ok() && lugar >= 0)
     {
         const float* salida = aMono (buffer, mono);
-        cuadrador.procesar (salida, n, pos.muestra, corre,
-                            [this] (int64_t p, const float* reim) { comisaria->escribirCuadro (lugar, p, reim); });
+        cuadrador.procesar (salida, nullptr, n, pos.muestra, corre,
+                            [this] (int64_t p, const float* reim, const float*, float pico) { comisaria->escribirCuadro (lugar, p, reim, nullptr, pico); });
     }
 }
 

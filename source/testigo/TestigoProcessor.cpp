@@ -33,6 +33,7 @@ void TestigoProcessor::prepareToPlay (double sampleRate, int bloque)
 {
     sr = sampleRate;
     mono.assign ((size_t) std::max (bloque, 32) * 2, 0.0f);
+    lado.assign ((size_t) std::max (bloque, 32) * 2, 0.0f);
     cuadrador.reiniciar();
     for (auto& e : estado)
         e.reset();
@@ -133,7 +134,7 @@ void TestigoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     if (plan != nullptr && plan->s.activa && corre)
     {
         const auto& s = plan->s;
-        const bool agudo = s.condicion == bus::condEnEses || s.hiHz >= 9000.0f;
+        const bool agudo = s.tipo == bus::sentEq && (s.condicion == bus::condEnEses || s.hiHz >= 9000.0f);
         const int64_t margen = s.condicion == bus::condEnEses ? (int64_t) (0.005 * sr) : 0;
         const float coef = s.condicion == bus::condEnEses ? 0.35f : 0.06f; // por cada 32 muestras
         const auto& iv = plan->intervalos;
@@ -174,11 +175,34 @@ void TestigoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             if (dbActual != 0.0f)
             {
                 const int m = std::min (32, n - i0);
-                for (int c = 0; c < canales; ++c)
+                if (s.tipo == bus::sentAngostar)
                 {
-                    auto* d = buffer.getWritePointer (c) + i0;
-                    for (int i = 0; i < m; ++i)
-                        d[i] = estado[(size_t) c].procesar (filtro, d[i]);
+                    // Sólo el lado (L-R) en la banda: lo que se cancela en mono queda más angosto.
+                    if (canales >= 2)
+                    {
+                        // Si la banda cubre casi todo el espectro, el lado baja parejo (un pico no llega tan hondo).
+                        const bool parejo = s.loHz <= 120.0f && s.hiHz >= 6000.0f;
+                        const float g = juce::Decibels::decibelsToGain (dbActual);
+                        auto* l = buffer.getWritePointer (0) + i0;
+                        auto* r = buffer.getWritePointer (1) + i0;
+                        for (int i = 0; i < m; ++i)
+                        {
+                            const float medio = 0.5f * (l[i] + r[i]);
+                            const float d = 0.5f * (l[i] - r[i]);
+                            const float costado = parejo ? g * d : estado[0].procesar (filtro, d);
+                            l[i] = medio + costado;
+                            r[i] = medio - costado;
+                        }
+                    }
+                }
+                else
+                {
+                    for (int c = 0; c < canales; ++c)
+                    {
+                        auto* d = buffer.getWritePointer (c) + i0;
+                        for (int i = 0; i < m; ++i)
+                            d[i] = estado[(size_t) c].procesar (filtro, d[i]);
+                    }
                 }
             }
         }
@@ -191,14 +215,16 @@ void TestigoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     }
 
     const float* x = aMono (buffer, mono);
+    const float* costado = aLado (buffer, lado);
     float pico = 0.0f;
     for (int i = 0; i < n; ++i)
-        pico = std::max (pico, std::abs (x[i]));
+        pico = std::max (pico, std::abs (x[i]) + (costado != nullptr ? std::abs (costado[i]) : 0.0f));
     nivel.store (std::max (nivel.load() - 1.5f, juce::Decibels::gainToDecibels (pico, -100.0f)));
 
     if (comisaria->ok() && lugar >= 0)
-        cuadrador.procesar (x, n, pos.muestra, corre,
-                            [this] (int64_t p, const float* reim) { comisaria->escribirCuadro (lugar, p, reim); });
+        cuadrador.procesar (x, costado, n, pos.muestra, corre,
+                            [this] (int64_t p, const float* reim, const float* reimLado, float pk)
+                            { comisaria->escribirCuadro (lugar, p, reim, reimLado, pk); });
 }
 
 juce::String TestigoProcessor::textoSentencia() const
@@ -206,7 +232,10 @@ juce::String TestigoProcessor::textoSentencia() const
     if (! sentencia.activa)
         return T ("Sin sentencia. Sólo observa.");
     juce::String t = textoDb (sentencia.db) + " ";
-    if (sentencia.condicion == bus::condEnEses)
+    if (sentencia.tipo == bus::sentAngostar)
+        t << T ("de ancho estéreo entre ") << textoHz (sentencia.loHz) << " y " << textoHz (sentencia.hiHz)
+          << T (" (para que no se caiga en mono)");
+    else if (sentencia.condicion == bus::condEnEses)
         t << T ("arriba de ") << textoHz (sentencia.loHz) << T (" en cada ese");
     else
     {
@@ -248,6 +277,7 @@ void TestigoProcessor::getStateInformation (juce::MemoryBlock& destino)
     v.setProperty ("sentLo", sentencia.loHz, nullptr);
     v.setProperty ("sentHi", sentencia.hiHz, nullptr);
     v.setProperty ("sentDb", sentencia.db, nullptr);
+    v.setProperty ("sentTipo", sentencia.tipo, nullptr);
     juce::MemoryOutputStream out (destino, false);
     v.writeToStream (out);
 }
@@ -282,6 +312,7 @@ void TestigoProcessor::setStateInformation (const void* datos, int tam)
     s.loHz = (float) v.getProperty ("sentLo", 0.0f);
     s.hiHz = (float) v.getProperty ("sentHi", 0.0f);
     s.db = (float) v.getProperty ("sentDb", 0.0f);
+    s.tipo = (int) v.getProperty ("sentTipo", 0);
     if (s.activa)
         comisaria->escribirSentencia (lugar, s);
     publicarMeta();

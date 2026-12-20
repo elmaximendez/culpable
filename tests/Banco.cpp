@@ -9,6 +9,8 @@
 #include "victima/VictimaProcessor.h"
 
 #include <iostream>
+#include <map>
+#include <functional>
 
 using namespace culpable;
 
@@ -204,6 +206,314 @@ static void capturar (juce::Component& c, const juce::File& destino)
     std::cout << "  captura: " << destino.getFullPathName() << "\n";
 }
 
+// ---------------------------------------------------------------------------
+// Sesión 2: un tema con verso y estribillo para los síntomas y delitos nuevos,
+// la Patrulla, la Reconstrucción de los hechos y el Tablero de corcho.
+
+struct Tema
+{
+    static constexpr double kLargo = 12.5;
+    static constexpr double kEstribillo = 6.0;
+    std::vector<float> voz, synth, reverb, coros, anchoL, anchoR, bombo, guitarras;
+};
+
+static Tema generarTema()
+{
+    Tema t;
+    const auto base = generar (Tema::kLargo);
+    const int n = (int) base.voz.size();
+    t.voz = base.voz;
+    for (auto* v : { &t.synth, &t.reverb, &t.coros, &t.anchoL, &t.anchoR, &t.bombo, &t.guitarras })
+        v->assign ((size_t) n, 0.0f);
+    juce::Random r (21);
+
+    // Synth: la misma melodía que la voz (181 Hz), en el mismo registro.
+    double fase = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        fase += 181.0 / kSr;
+        float x = 0;
+        for (int h = 1; h <= 12; ++h)
+            x += (float) std::sin (juce::MathConstants<double>::twoPi * fase * h) / (float) h;
+        t.synth[(size_t) i] = 0.16f * x;
+    }
+
+    // Reverb (retorno): cuatro peines en paralelo sobre la voz, ~1,2 s de cola.
+    {
+        const int retardos[] = { 1557, 1617, 1491, 1422 };
+        std::vector<std::vector<float>> linea (4);
+        for (int k = 0; k < 4; ++k) linea[(size_t) k].assign ((size_t) retardos[k], 0.0f);
+        std::array<int, 4> idx {};
+        juce::IIRFilter hp;
+        hp.setCoefficients (juce::IIRCoefficients::makeHighPass (kSr, 250.0));
+        for (int i = 0; i < n; ++i)
+        {
+            const float x = hp.processSingleSampleRaw (t.voz[(size_t) i]);
+            float y = 0;
+            for (int k = 0; k < 4; ++k)
+            {
+                auto& l = linea[(size_t) k];
+                const float salida = l[(size_t) idx[(size_t) k]];
+                l[(size_t) idx[(size_t) k]] = x + 0.86f * salida;
+                idx[(size_t) k] = (idx[(size_t) k] + 1) % retardos[k];
+                y += salida;
+            }
+            t.reverb[(size_t) i] = 0.35f * y;
+        }
+    }
+
+    // Coros: la misma voz, 12 ms tarde y más fuerte que la principal.
+    const int d = (int) (0.012 * kSr);
+    for (int i = d; i < n; ++i)
+        t.coros[(size_t) i] = 1.25f * t.voz[(size_t) (i - d)];
+
+    // Ensanchado: L y R casi en contrafase alrededor de 250 Hz.
+    juce::IIRFilter bp1, lp, bpG;
+    bp1.setCoefficients (juce::IIRCoefficients::makeBandPass (kSr, 250.0, 1.0));
+    lp.setCoefficients (juce::IIRCoefficients::makeLowPass (kSr, 120.0));
+    bpG.setCoefficients (juce::IIRCoefficients::makeBandPass (kSr, 1500.0, 0.4));
+    for (int i = 0; i < n; ++i)
+    {
+        const float a = 4.0f * bp1.processSingleSampleRaw (r.nextFloat() - 0.5f);
+        t.anchoL[(size_t) i] = a;
+        t.anchoR[(size_t) i] = -0.9f * a;
+    }
+
+    // Bombo: un golpe cada medio segundo, 55 Hz.
+    for (int i = 0; i < n; ++i)
+    {
+        const int f = i % 24000;
+        t.bombo[(size_t) i] = (f < 4800 ? 1.6f * std::exp (-(float) f / 1400.0f) * std::sin (juce::MathConstants<float>::twoPi * 55.0f * (float) f / (float) kSr) : 0.0f)
+                            + 0.01f * lp.processSingleSampleRaw (r.nextFloat() - 0.5f);
+    }
+
+    // Guitarras: suaves en el verso, 9 dB más fuertes en el estribillo.
+    for (int i = 0; i < n; ++i)
+    {
+        const float nivel = (double) i / kSr < Tema::kEstribillo ? 0.5f : 0.5f * 2.8f;
+        t.guitarras[(size_t) i] = nivel * bpG.processSingleSampleRaw (r.nextFloat() - 0.5f);
+    }
+    return t;
+}
+
+struct Sesion2
+{
+    Cabezal cabezal;
+    VictimaProcessor voz;
+    TestigoProcessor synth, reverb, coros, ancho, bombo, guitarras;
+    DetectiveProcessor detective;
+    std::vector<TestigoProcessor*> testigos { &synth, &reverb, &coros, &ancho, &bombo, &guitarras };
+    std::map<TestigoProcessor*, float> fader;
+    juce::AudioBuffer<float> b { 2, kBloque }, m { 2, kBloque };
+    juce::MidiBuffer midi;
+
+    Sesion2()
+    {
+        std::vector<juce::AudioProcessor*> todos { &voz, &detective };
+        for (auto* t : testigos) todos.push_back (t);
+        for (auto* p : todos)
+        {
+            p->setPlayHead (&cabezal);
+            p->setPlayConfigDetails (2, 2, kSr, kBloque);
+            p->prepareToPlay (kSr, kBloque);
+        }
+        voz.nombrePista = "Voz principal";
+        synth.setNombreManual ("Synth");
+        reverb.setNombreManual ("Reverb");
+        reverb.setPosicion (bus::posRetorno, 1);
+        coros.setNombreManual ("Coros");
+        coros.setPosicion (bus::posCoros, 1);
+        ancho.setNombreManual ("Ensanchado");
+        bombo.setNombreManual ("Bombo");
+        guitarras.setNombreManual ("Guitarras");
+        fader = { { &synth, 0.9f }, { &reverb, 0.8f }, { &coros, 0.7f }, { &ancho, 0.8f }, { &bombo, 0.9f }, { &guitarras, 1.0f } };
+    }
+
+    void tocar (const Tema& t, double desde, double hasta)
+    {
+        cabezal.sonando = true;
+        int bloques = 0;
+        for (int64_t p = (int64_t) (desde * kSr); p + kBloque <= (int64_t) (hasta * kSr); p += kBloque, ++bloques)
+        {
+            cabezal.muestra = p;
+            m.clear();
+            auto pista = [&] (juce::AudioProcessor& proc, const std::vector<float>& L, const std::vector<float>& R, float g)
+            {
+                b.copyFrom (0, 0, L.data() + p, kBloque);
+                b.copyFrom (1, 0, R.data() + p, kBloque);
+                proc.processBlock (b, midi);
+                m.addFrom (0, 0, b, 0, 0, kBloque, g);
+                m.addFrom (1, 0, b, 1, 0, kBloque, g);
+            };
+            pista (voz, t.voz, t.voz, 1.0f);
+            pista (synth, t.synth, t.synth, fader[&synth]);
+            pista (reverb, t.reverb, t.reverb, fader[&reverb]);
+            pista (coros, t.coros, t.coros, fader[&coros]);
+            pista (ancho, t.anchoL, t.anchoR, fader[&ancho]);
+            pista (bombo, t.bombo, t.bombo, fader[&bombo]);
+            pista (guitarras, t.guitarras, t.guitarras, fader[&guitarras]);
+            detective.processBlock (m, midi);
+            if (bloques % 16 == 0)
+                detective.patrulla().paso();
+            if (bloques % 64 == 0)
+                Sesion::bombear (5);
+        }
+        cabezal.sonando = false;
+        detective.patrulla().paso();
+    }
+
+    const Veredicto& interrogar (Sintoma s)
+    {
+        detective.sintoma = (int) s;
+        detective.marcar();
+        const auto& v = detective.veredicto();
+        std::cout << "  -- " << v.info.nombre << (v.ok ? "" : " ERROR: " + v.error) << "\n" << v.informe << "\n";
+        for (auto& x : v.sospechosos)
+            std::cout << "     " << x.meta.nombre << ": " << juce::String (x.porcentaje, 1) << "% " << nombrePapel (x.papel)
+                      << (x.nota.isNotEmpty() ? " (" + x.nota + ")" : juce::String()) << (x.sentencia.isNotEmpty() ? " | " + x.sentencia : juce::String()) << "\n";
+        return v;
+    }
+};
+
+static const Sospechoso* buscar (const Veredicto& v, const juce::String& nombre)
+{
+    for (auto& s : v.sospechosos)
+        if (s.meta.nombre == nombre)
+            return &s;
+    return nullptr;
+}
+
+static void sesionDos (const juce::File& carpeta)
+{
+    std::cout << "\nSesion 2: sintomas y delitos nuevos\n";
+    const auto t = generarTema();
+    auto se2 = std::make_unique<Sesion2>();
+    auto& s2 = *se2;
+    Sesion::bombear (200);
+
+    std::cout << "Patrulla (primera pasada)\n";
+    s2.tocar (t, 0.0, Tema::kLargo);
+    auto casos = s2.detective.patrulla().casos();
+    for (auto& c : casos)
+        std::cout << "  Caso #" << c.numero << " " << formatoTiempo (c.inicio) << "-" << formatoTiempo (c.fin) << " "
+                  << infoSintoma (c.sintoma).nombre << " -> " << c.culpable << (c.cerrado ? " [CERRADO]" : "") << "\n";
+    const auto casoMono = std::find_if (casos.begin(), casos.end(), [] (const Caso& c) { return c.sintoma == Sintoma::caeEnMono; });
+    CHEQUEAR (casoMono != casos.end() && casoMono->culpable == "Ensanchado", "la patrulla anota el caso \"se cae en mono\" contra el Ensanchado");
+    const auto secciones = s2.detective.patrulla().informeSecciones();
+    std::cout << secciones << "\n";
+    CHEQUEAR (s2.detective.patrulla().caidaEstribilloDb() >= 1.5f, "desaparición en el estribillo: la voz se hunde "
+              + textoDb (s2.detective.patrulla().caidaEstribilloDb()));
+    s2.detective.patrulla().sacarFoto();
+
+    std::cout << "Interrogatorios\n";
+    s2.tocar (t, 2.0, 5.6); // un verso, para los delitos contra la voz
+    {
+        const auto& v = s2.interrogar (Sintoma::suplantacion);
+        CHEQUEAR (v.ok && ! v.sospechosos.empty() && v.sospechosos.front().meta.nombre == "Synth"
+                  && v.sospechosos.front().papel == Papel::culpable, "suplantación: el Synth toca en el registro de la voz");
+    }
+    {
+        const auto& v = s2.interrogar (Sintoma::fuegoAmigo);
+        const auto* rev = buscar (v, "Reverb");
+        const auto* cor = buscar (v, "Coros");
+        CHEQUEAR (rev != nullptr && (rev->papel == Papel::culpable || rev->papel == Papel::complice) && rev->datos.activa,
+                  "fuego amigo: la reverb se come el arranque de las frases");
+        CHEQUEAR (cor != nullptr && (cor->papel == Papel::culpable || cor->papel == Papel::complice) && std::abs (cor->retrasoMs - 12.0f) < 1.5f,
+                  "fuego amigo: los coros se corren " + juce::String (cor != nullptr ? cor->retrasoMs : 0.0f, 1) + " ms");
+    }
+    {
+        const auto& v = s2.interrogar (Sintoma::asfixia);
+        CHEQUEAR (v.ok && v.informe.contains ("espacio"), "asfixia: mide el espacio de la voz");
+    }
+    {
+        const auto& v = s2.interrogar (Sintoma::celular);
+        const auto* bo = buscar (v, "Bombo");
+        CHEQUEAR (bo != nullptr && bo->papel == Papel::desaparece, "prueba en el celular: el bombo desaparece");
+    }
+    {
+        const auto& v = s2.interrogar (Sintoma::limitador);
+        CHEQUEAR (v.ok && ! v.sospechosos.empty() && v.sospechosos.front().meta.nombre == "Bombo", "pega en el limitador: el bombo");
+    }
+    {
+        const auto& v = s2.interrogar (Sintoma::caeEnMono);
+        CHEQUEAR (v.ok && ! v.sospechosos.empty() && v.sospechosos.front().meta.nombre == "Ensanchado", "se cae en mono: el Ensanchado");
+        s2.detective.ejecutarSentencia();
+        for (int k = 0; k < 20; ++k) Sesion::bombear (20);
+        CHEQUEAR (s2.ancho.haySentencia(), "el Testigo del Ensanchado recibe la sentencia: " + s2.ancho.textoSentencia());
+    }
+
+    std::cout << "Patrulla (segunda pasada, con la sentencia y el synth +4 dB)\n";
+    s2.fader[&s2.synth] *= 1.585f;
+    s2.tocar (t, 0.0, Tema::kLargo);
+    casos = s2.detective.patrulla().casos();
+    bool monoCerrado = false;
+    for (auto& c : casos)
+    {
+        std::cout << "  Caso #" << c.numero << " " << infoSintoma (c.sintoma).nombre << " -> " << c.culpable << (c.cerrado ? " [CASO CERRADO]" : "") << "\n";
+        monoCerrado = monoCerrado || (c.sintoma == Sintoma::caeEnMono && c.cerrado);
+    }
+    CHEQUEAR (monoCerrado, "después de la sentencia, el caso de mono queda CERRADO");
+
+    std::cout << "Reconstruccion de los hechos\n";
+    juce::String informe;
+    const auto cambios = s2.detective.patrulla().queCambio (informe);
+    std::cout << informe << "\n";
+    const auto synth = std::find_if (cambios.begin(), cambios.end(), [] (const Cambio& c) { return c.nombre == "Synth"; });
+    CHEQUEAR (synth != cambios.end() && std::abs (synth->nivelDb - 4.0f) < 1.5f, "el Synth está 4 dB más fuerte que en la foto");
+    const auto an = std::find_if (cambios.begin(), cambios.end(), [] (const Cambio& c) { return c.nombre == "Ensanchado"; });
+    CHEQUEAR (an != cambios.end() && an->anchoDb < -2.0f, "el Ensanchado está más angosto");
+
+    std::cout << "Tablero de corcho\n";
+    const auto fichas = s2.detective.patrulla().fichas();
+    const auto choques = s2.detective.patrulla().choques();
+    for (size_t i = 0; i < choques.size() && i < 5; ++i)
+        std::cout << "  " << choques[i].a << " <-> " << choques[i].b << ": " << juce::roundToInt (choques[i].puntaje * 100) << "% en " << textoHz (choques[i].hz) << "\n";
+    CHEQUEAR (fichas.size() == 7, "una foto por pista (" + juce::String ((int) fichas.size()) + ")");
+    CHEQUEAR (! choques.empty() && choques.front().puntaje > 0.05f, "hilo rojo entre las pistas que chocan");
+
+    std::cout << "Estado guardado\n";
+    {
+        juce::MemoryBlock estado;
+        s2.detective.getStateInformation (estado);
+        DetectiveProcessor copia;
+        copia.setStateInformation (estado.getData(), (int) estado.getSize());
+        CHEQUEAR (copia.patrulla().casos().size() == casos.size() && copia.patrulla().hayFoto(), "el expediente y la foto vuelven con el proyecto");
+    }
+
+    std::cout << "Capturas del Detective\n";
+    {
+        s2.detective.sobrio = true;
+        s2.tocar (t, 6.5, 10.0);
+        s2.interrogar (Sintoma::caeEnMono);
+        const char* nombres[] = { "detective-alto.png", "detective-patrulla.png", "detective-reconstruccion.png", "detective-tablero.png" };
+        for (int v = 0; v < 4; ++v)
+        {
+            s2.detective.vista = v;
+            std::unique_ptr<juce::AudioProcessorEditor> ed (s2.detective.createEditor());
+            for (int k = 0; k < 30; ++k) Sesion::bombear (25);
+            if (v == 2)
+            {
+                // En la reconstrucción, apretar "¿Qué cambió?" antes de sacar la captura.
+                std::function<juce::Button*(juce::Component&)> buscarBoton = [&] (juce::Component& c) -> juce::Button*
+                {
+                    if (auto* b = dynamic_cast<juce::Button*> (&c); b != nullptr && b->isVisible() && b->getParentComponent()->isVisible() && b->getButtonText().contains ("cambi"))
+                        return b;
+                    for (auto* h : c.getChildren())
+                        if (auto* r = buscarBoton (*h))
+                            return r;
+                    return nullptr;
+                };
+                auto* boton = buscarBoton (*ed);
+                CHEQUEAR (boton != nullptr, "la vista de reconstrucción tiene el botón \"¿Qué cambió?\"");
+                if (boton != nullptr)
+                    boton->triggerClick();
+                for (int k = 0; k < 60; ++k) Sesion::bombear (25);
+            }
+            capturar (*ed, carpeta.getChildFile (nombres[v]));
+        }
+    }
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -330,6 +640,7 @@ int main (int argc, char** argv)
     }
 
     sesion.reset();
+    sesionDos (carpeta);
     std::cout << (fallas == 0 ? "\nTODO OK\n" : "\nHAY FALLAS: " + std::to_string (fallas) + "\n");
     return fallas == 0 ? 0 : 1;
 }

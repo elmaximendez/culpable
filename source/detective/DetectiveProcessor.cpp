@@ -19,12 +19,17 @@ DetectiveProcessor::DetectiveProcessor()
 
     comisaria = bus::Comisaria::obtener();
     lugar = comisaria->reclamar (-1);
+    patrullero = std::make_unique<Patrulla> (comisaria, lugar);
+   #if ! CULPABLE_BANCO
+    patrullero->arrancar(); // en el banco de pruebas se patrulla a mano
+   #endif
     startTimerHz (30);
 }
 
 DetectiveProcessor::~DetectiveProcessor()
 {
     stopTimer();
+    patrullero.reset();
     comisaria->liberar (lugar);
 }
 
@@ -40,6 +45,7 @@ void DetectiveProcessor::prepareToPlay (double sampleRate, int bloque)
 {
     sr = sampleRate;
     mono.assign ((size_t) std::max (bloque, 32) * 2, 0.0f);
+    lado.assign ((size_t) std::max (bloque, 32) * 2, 0.0f);
     cuadrador.reiniciar();
     if (comisaria->ok())
         comisaria->escribirMeta (lugar, bus::rolDetective, bus::posPista, 0, "Master", sr);
@@ -64,9 +70,11 @@ void DetectiveProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
     // El master entra al análisis tal cual (antes de la compensación de "Apelar").
     const float* x = aMono (buffer, mono);
+    const float* s = aLado (buffer, lado);
     if (comisaria->ok() && lugar >= 0)
-        cuadrador.procesar (x, n, pos.muestra, corre,
-                            [this] (int64_t p, const float* reim) { comisaria->escribirCuadro (lugar, p, reim); });
+        cuadrador.procesar (x, s, n, pos.muestra, corre,
+                            [this] (int64_t p, const float* reim, const float* reimLado, float pico)
+                            { comisaria->escribirCuadro (lugar, p, reim, reimLado, pico); });
 
     if (corre)
     {
@@ -85,7 +93,7 @@ void DetectiveProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
                 cubetaActual = cub;
                 picoActual = 0.0f;
             }
-            picoActual = std::max (picoActual, std::abs (x[i]));
+            picoActual = std::max (picoActual, std::abs (x[i]) + (s != nullptr ? std::abs (s[i]) : 0.0f));
         }
     }
 
@@ -97,6 +105,7 @@ void DetectiveProcessor::timerCallback()
 {
     if (comisaria->ok() && lugar >= 0)
         comisaria->latido (lugar);
+    patrullero->setGenero (genero);
     if (pedidoMarca.exchange (false))
         marcar();
 }
@@ -133,6 +142,15 @@ void DetectiveProcessor::marcar()
             escenaCongelada.push_back (indices[k].load (std::memory_order_acquire) == c ? picos[k].load() : 0.0f);
         }
     }
+    sendChangeMessage();
+}
+
+void DetectiveProcessor::abrirCaso (const Caso& c)
+{
+    ultimo = c.veredicto;
+    ++evidencia;
+    escenaCongelada = c.escena;
+    vista = 0;
     sendChangeMessage();
 }
 
@@ -189,6 +207,8 @@ void DetectiveProcessor::getStateInformation (juce::MemoryBlock& destino)
     v.setProperty ("sintoma", sintoma, nullptr);
     v.setProperty ("genero", genero, nullptr);
     v.setProperty ("sobrio", sobrio, nullptr);
+    v.setProperty ("vista", vista, nullptr);
+    v.appendChild (patrullero->aArbol(), nullptr);
     juce::MemoryOutputStream out (destino, false);
     v.writeToStream (out);
 }
@@ -201,6 +221,8 @@ void DetectiveProcessor::setStateInformation (const void* datos, int tam)
     sintoma = (int) v.getProperty ("sintoma", -1);
     genero = (int) v.getProperty ("genero", 0);
     sobrio = (bool) v.getProperty ("sobrio", false);
+    vista = (int) v.getProperty ("vista", 0);
+    patrullero->desdeArbol (v.getChildWithName ("PATRULLA"));
     sendChangeMessage();
 }
 
