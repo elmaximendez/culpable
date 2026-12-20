@@ -16,7 +16,8 @@ Esta es la **v1.1**: sin ARA. La Víctima se ocupa de la **sibilancia y la asper
 
 ## Cómo se usa
 
-1. Poné un **Testigo** último en cada pista y en los retornos de efectos. En la plaquita elegí la posición ("Pista", "Retorno de reverb o delay", "Coros o dobles de la voz" o "Cadena de la voz: paso N").
+1. Poné un **Testigo** último en cada pista y en los retornos de efectos. En la plaquita elegí la posición ("Pista", "Retorno de reverb o delay", "Coros o dobles de la voz", "Beat (el instrumental entero)" o "Cadena de la voz: paso N").
+   - Si trabajás con el **beat en una sola pista** y las voces aparte, poné un Testigo en el beat con la posición **Beat**. Como no se puede bajar un instrumento suelto, el Detective te dice qué suele haber en la banda que molesta (bombo y bajo, synths, hi-hats...) y los recortes que tocan la zona de la voz van **sólo mientras canta** y de a poco (hasta −6 dB): en las partes sin voz el beat queda intacto.
 2. Para la **cadena de custodia**, poné un Testigo **primero** en la cadena de la voz ("paso 1") y la **Víctima** al final. Si querés saber qué plugin rompió las eses, sumá Testigos entre plugin y plugin (paso 2, 3...).
 3. En la Víctima pegá la letra, elegí el género (código penal) y apretá **Abrir el caso**. Reproducí la toma entera. Al parar, se abre el expediente.
 4. En la **Sala de evidencias** cada ese es una bolsa con su fader. Ordenalas por peligro, escuchalas solas o en contexto (con el transporte parado), seleccioná varias (clic, Shift+clic, Cmd/Ctrl+clic) y bajalas juntas.

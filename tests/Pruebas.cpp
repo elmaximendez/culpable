@@ -337,6 +337,64 @@ static void pruebaAbuso()
     CHEQUEAR (t.contains ("ABUSO DE AUTORIDAD"), "detecta que el de-esser se pasa");
 }
 
+static void pruebaBeat()
+{
+    std::cout << "Beat entero en una pista\n";
+    const int n = 48000 * 5;
+    Escena e;
+    if (! e.c->ok()) return;
+    juce::Random r (21);
+    juce::IIRFilter fv, fb, fk, fp;
+    fp.setCoefficients (juce::IIRCoefficients::makeBandPass (48000, 350, 1.0));
+    fv.setCoefficients (juce::IIRCoefficients::makeBandPass (48000, 1800, 1.0));
+    fb.setCoefficients (juce::IIRCoefficients::makeBandPass (48000, 2200, 0.8));
+    fk.setCoefficients (juce::IIRCoefficients::makeLowPass (48000, 120));
+
+    auto& voz = e.agregar ("Voz", n, 1.0f, bus::rolVictima);
+    auto& beat = e.agregar ("Beat", n, 0.9f, bus::rolTestigo, bus::posBeat);
+    for (int i = 0; i < n; ++i)
+    {
+        const bool canta = (i % 72000) < 48000; // frases de 1 s con medio segundo de aire
+        const float t = (float) i / 48000.0f;
+        const float v = canta ? 0.25f * std::sin (juce::MathConstants<float>::twoPi * 220.0f * t) + 0.6f * fv.processSingleSampleRaw (r.nextFloat() - 0.5f) : 0.0f;
+        voz.L[(size_t) i] = voz.R[(size_t) i] = v;
+        const float synth = 1.4f * fb.processSingleSampleRaw (r.nextFloat() - 0.5f);
+        const int fase = i % 24000;
+        const float golpe = fase < 4800 ? 0.8f * std::exp (-(float) fase / 1200.0f) * std::sin (juce::MathConstants<float>::twoPi * 55.0f * (float) fase / 48000.0f) : 0.0f;
+        const float k = golpe + 0.05f * fk.processSingleSampleRaw (r.nextFloat() - 0.5f);
+        const float pad = 1.2f * fp.processSingleSampleRaw (r.nextFloat() - 0.5f);
+        beat.L[(size_t) i] = synth + k + pad;
+        beat.R[(size_t) i] = 0.8f * synth + k + pad;
+    }
+    e.tocar (48000LL * 900);
+
+    auto w = Investigacion::leerVentana (*e.c, e.lugarDet);
+    CHEQUEAR (w.ok, "lee la ventana " + w.error);
+    if (! w.ok) return;
+    auto v = Investigacion::analizar (w, Sintoma::tapaLaVoz, codigosPenales()[0]);
+    CHEQUEAR (v.ok, "veredicto de tapa la voz " + v.error);
+    std::cout << "  " << v.informe << "\n";
+    const Sospechoso* b = nullptr;
+    for (auto& s : v.sospechosos)
+    {
+        std::cout << "  " << s.meta.nombre << ": " << s.porcentaje << "% " << nombrePapel (s.papel) << " (" << s.nota << ") | " << s.sentencia << "\n";
+        if (s.meta.nombre == "Beat") b = &s;
+    }
+    CHEQUEAR (b != nullptr && b->papel == Papel::culpable, "el beat es el culpable");
+    CHEQUEAR (b != nullptr && b->datos.activa && b->datos.condicion == bus::condMientrasCanta && b->datos.db >= -6.0f,
+              "la sentencia al beat va sólo mientras canta y de a poco");
+    CHEQUEAR (b != nullptr && b->nota.contains ("en el beat"), "dice qué suele haber en esa banda del beat");
+
+    // Un síntoma de la mezcla que para una pista común se corrige siempre: en el beat, sólo mientras canta.
+    auto ch = Investigacion::analizar (w, Sintoma::barro, codigosPenales()[0]);
+    const Sospechoso* bc = nullptr;
+    for (auto& s : ch.sospechosos)
+        if (s.meta.nombre == "Beat") bc = &s;
+    if (bc != nullptr) std::cout << "  " << bc->sentencia << "\n";
+    CHEQUEAR (bc != nullptr && bc->datos.activa && bc->datos.condicion == bus::condMientrasCanta,
+              "barro en el beat: el recorte va sólo mientras canta");
+}
+
 int main()
 {
     pruebaLetra();
@@ -345,6 +403,7 @@ int main()
     pruebaRetraso();
     pruebaMonoYLimitador();
     pruebaAbuso();
+    pruebaBeat();
     std::cout << (fallas == 0 ? "\nTODO OK\n" : "\nHAY FALLAS: " + std::to_string (fallas) + "\n");
     return fallas == 0 ? 0 : 1;
 }

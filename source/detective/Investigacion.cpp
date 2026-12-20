@@ -1443,6 +1443,50 @@ void analizarCelular (const Ventana& w, Veredicto& v, const CodigoPenal&)
     v.informe = t;
     v.ok = true;
 }
+/** Qué suele haber en una banda de un beat (para cuando el beat viene en una sola pista). */
+juce::String queHayEnElBeat (float lo, float hi)
+{
+    const float c = std::sqrt (std::max (1.0f, lo) * std::max (1.0f, hi));
+    if (c < 60.0f)   return T ("sub o 808");
+    if (c < 120.0f)  return T ("bombo y bajo");
+    if (c < 300.0f)  return T ("bajo y cuerpo de los instrumentos");
+    if (c < 800.0f)  return T ("pianos, guitarras y pads");
+    if (c < 2500.0f) return T ("synths, guitarras o caja");
+    if (c < 6000.0f) return T ("synths brillantes y ataque de caja y guitarras");
+    return T ("hi-hats, platillos y aire");
+}
+
+/** El beat entero en una pista: no se puede bajar "un instrumento", así que el recorte se hace
+    en la banda y, si toca la zona de la voz, sólo mientras canta (las partes sin voz quedan intactas). */
+void adaptarAlBeat (const Ventana& w, Veredicto& v)
+{
+    juce::StringArray notas;
+    for (auto& s : v.sospechosos)
+    {
+        if (s.meta.posicion != bus::posBeat || s.papel == Papel::coartada)
+            continue;
+        auto& d = s.datos;
+        const bool eq = d.activa && d.tipo == bus::sentEq;
+        const float lo = eq ? d.loHz : v.info.loHz, hi = eq ? d.hiHz : v.info.hiHz;
+        if (hi > lo && (s.papel == Papel::culpable || s.papel == Papel::complice || s.papel == Papel::desaparece))
+        {
+            const auto que = queHayEnElBeat (lo, hi);
+            if (s.nota.isEmpty())
+                s.nota = T ("en el beat: ") + que;
+            notas.add (T ("En el beat, entre ") + textoHz (lo) + " y " + textoHz (hi) + T (" suele haber ") + que + ".");
+        }
+        if (! eq || d.condicion != bus::condSiempre || w.victima < 0 || v.sintoma == Sintoma::limitador)
+            continue;
+        if (d.hiHz <= 150.0f || d.loHz >= 9000.0f)
+            continue; // fuera de la zona de la voz: el recorte va siempre
+        d.condicion = bus::condMientrasCanta;
+        d.db = std::max (d.db, -6.0f); // es todo el beat: mejor de a poco
+        s.sentencia = nombreDe (s) + ": " + textoDb (d.db) + " " + rangoHz (d.loHz, d.hiHz)
+                    + T (", sólo mientras canta (es el beat entero: las partes sin voz quedan como están).");
+    }
+    if (! notas.isEmpty() && v.informe.isNotEmpty())
+        v.informe << "\n" << notas.joinIntoString ("\n");
+}
 } // namespace
 
 Veredicto Investigacion::analizar (const Ventana& w, Sintoma pedido, const CodigoPenal& codigo)
@@ -1491,6 +1535,8 @@ Veredicto Investigacion::analizar (const Ventana& w, Sintoma pedido, const Codig
         case Sintoma::celular:      analizarCelular (w, v, codigo); break;
         default:                    analizarBanda (w, v, codigo); break;
     }
+    if (v.ok)
+        adaptarAlBeat (w, v);
     return v;
 }
 

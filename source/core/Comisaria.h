@@ -39,7 +39,8 @@ enum Posicion : int32_t
     posPista = 0,     // último en la cadena de una pista
     posCadenaVoz = 1, // dentro de la cadena de la voz principal (paso 1, 2, ...)
     posRetorno = 2,   // en un retorno de reverb o delay
-    posCoros = 3      // coros o dobles de la voz principal
+    posCoros = 3,     // coros o dobles de la voz principal
+    posBeat = 4       // el beat entero (instrumental en una sola pista)
 };
 
 enum Condicion : int32_t
