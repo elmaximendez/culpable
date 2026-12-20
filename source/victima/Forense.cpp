@@ -436,6 +436,26 @@ juce::String Forense::informeCadena (const std::vector<MedicionCadena>& medicion
         }
     }
 
+    // Abuso de autoridad: un paso que baja las eses de más (el de-esser se pasa y la voz cecea).
+    float peorCaida = 0;
+    size_t dondeCaida = 0;
+    for (size_t i = 1; i < filas.size(); ++i)
+    {
+        const float caida = filas[i].relDb - filas[i - 1].relDb;
+        if (caida < peorCaida)
+        {
+            peorCaida = caida;
+            dondeCaida = i;
+        }
+    }
+    const float final = filas.back().relDb;
+    const float piso = std::min (codigo.tolSuaveDb, 0.0f) + Constitucion::pisoInteligibleDb * 0.5f; // -6 dB en Pop
+    juce::String abuso;
+    if (peorCaida <= -6.0f && final < piso)
+        abuso << T ("\nABUSO DE AUTORIDAD: entre ") << filas[dondeCaida - 1].m->nombre << " y " << filas[dondeCaida].m->nombre
+              << T (" las eses bajan ") << textoDb (-peorCaida).replace (" dB", "") << T (" dB y quedan a ") << textoDb (final)
+              << T (" del cuerpo. El de-esser se pasa: la voz empieza a cecear. Aflojalo o bajale el rango.");
+
     const float entrada = filas.front().relDb;
     if (peorSalto >= 2.0f)
     {
@@ -449,11 +469,11 @@ juce::String Forense::informeCadena (const std::vector<MedicionCadena>& medicion
         t << T ("\nLas eses ya venían así: la culpable es la toma (micrófono, distancia o forma de cantar). "
                 "La cadena no las empeora.");
     }
-    else
+    else if (abuso.isEmpty())
     {
         t << T ("\nLa cadena no empeora las eses.");
     }
-    return t;
+    return t + abuso;
 }
 
 // ---------------------------------------------------------------------------

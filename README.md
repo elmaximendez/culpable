@@ -4,7 +4,7 @@
 
 Algo suena mal y no sabés qué es. Culpable investiga la mezcla como un caso policial y te devuelve los sospechosos, ordenados de más a menos culpable, con el arreglo concreto para cada uno. La voz principal es **la víctima**; el resto de las pistas son sospechosos.
 
-Esta es la **v1**: sin ARA, con foco en **sibilancia y aspereza** de la voz. El concepto completo está en el documento del proyecto (`culpable.md`).
+Esta es la **v1.1**: sin ARA. La Víctima se ocupa de la **sibilancia y la aspereza** de la voz; el Detective investiga ocho síntomas de la mezcla y cinco delitos contra la voz, y suma tres modos (Patrulla, Reconstrucción de los hechos y Tablero de corcho). El concepto completo está en el documento del proyecto (`culpable.md`).
 
 ## Las tres piezas
 
@@ -12,16 +12,27 @@ Esta es la **v1**: sin ARA, con foco en **sibilancia y aspereza** de la voz. El 
 |---|---|---|
 | **Culpable Victima** | Al final de la cadena de la voz principal | Modo investigación: escucha la toma entera, aprende el perfil de la voz, encuentra cada ese y cada vocal que raspa, la alinea con la letra y arma la **Sala de evidencias**. |
 | **Culpable Testigo** | Último en cada pista, en los retornos de reverb y delay, y (opcional) entre plugins de la cadena de la voz | No procesa nada. Reporta lo que pasa en su pista. Ejecuta recortes cuando el Detective dicta una sentencia. |
-| **Culpable Detective** | En el master, **primero** en la cadena | Apretás **¡ALTO!** (o la tecla M, o el parámetro "Marcar" mapeado a una tecla del DAW) y analiza los últimos 2 segundos: escena del crimen, análisis forense, rueda de reconocimiento y veredicto. |
+| **Culpable Detective** | En el master, **primero** en la cadena | Apretás **¡ALTO!** (o la tecla M, o el parámetro "Marcar" mapeado a una tecla del DAW) y analiza los últimos 2 segundos: escena del crimen, análisis forense, rueda de reconocimiento y veredicto. Además patrulla el tema mientras suena, compara contra una foto y arma el tablero de corcho. |
 
-## Cómo se usa (v1)
+## Cómo se usa
 
-1. Poné un **Testigo** último en cada pista y en los retornos de efectos. En la plaquita elegí la posición ("Pista", "Retorno de reverb o delay" o "Cadena de la voz: paso N").
+1. Poné un **Testigo** último en cada pista y en los retornos de efectos. En la plaquita elegí la posición ("Pista", "Retorno de reverb o delay", "Coros o dobles de la voz" o "Cadena de la voz: paso N").
 2. Para la **cadena de custodia**, poné un Testigo **primero** en la cadena de la voz ("paso 1") y la **Víctima** al final. Si querés saber qué plugin rompió las eses, sumá Testigos entre plugin y plugin (paso 2, 3...).
 3. En la Víctima pegá la letra, elegí el género (código penal) y apretá **Abrir el caso**. Reproducí la toma entera. Al parar, se abre el expediente.
 4. En la **Sala de evidencias** cada ese es una bolsa con su fader. Ordenalas por peligro, escuchalas solas o en contexto (con el transporte parado), seleccioná varias (clic, Shift+clic, Cmd/Ctrl+clic) y bajalas juntas.
 5. **Sentencia sugerida** pone cada fader según el género sin pasar la constitución. **Ejecutar sentencia** la aplica. **Apelar** compara antes y después al mismo volumen; **Deshacer** vuelve atrás.
-6. En el master, el **Detective** te dice quién tiene la culpa de cada síntoma (barro, chillido, sibilancia, retumbe, tapa la voz) y, con **Ejecutar sentencia**, aplica el arreglo en el Testigo de cada culpable (por ejemplo, un recorte cortito en el hi-hat sólo cuando cae sobre una ese).
+6. En el master, el **Detective** te dice quién tiene la culpa de cada síntoma y, con **Ejecutar sentencia**, aplica el arreglo en el Testigo de cada culpable (por ejemplo, un recorte cortito en el hi-hat sólo cuando cae sobre una ese). La Víctima, además, avisa si la cadena de la voz comete **abuso de autoridad** (un plugin que aplasta las eses de más).
+
+### El Detective, pestaña por pestaña
+
+- **¡ALTO! · Interrogatorio**: elegís qué investigar, o lo dejás en automático.
+  - *Síntomas de la mezcla*: barro, chillido, sibilancia, retumbe, tapa la voz, **se cae en mono** (qué pista se cancela al sumar a mono; la sentencia le angosta el estéreo en esa banda) y **pega en el limitador** (quién está en los golpes que más le pegan al limitador).
+  - *Delitos contra la voz* (necesitan la Víctima): **asfixia** (cuánto espacio le queda a la voz contra lo que pide el género), **fuego amigo** (la reverb que tapa el arranque de las frases, con una sentencia que la baja mientras canta, y los coros o dobles corridos en milisegundos), **suplantación de identidad** (un instrumento que toca en el registro de la voz y se mueve con ella) y **prueba en el celular** (cómo suena por un parlante chico: qué desaparece y qué queda adelante).
+- **Patrulla · Expediente**: con "Patrullar mientras suena" el Detective escucha solo, cada ~2 s, y anota casos en el expediente con su culpable y su tramo del tema. Cuando volvés a pasar por esa parte y el síntoma ya no está, el caso queda **CERRADO**. "Interrogar este caso" abre el interrogatorio completo. El informe por sección mide la **desaparición en el estribillo**: cuánto se hunde la voz en las partes fuertes comparada con las suaves.
+- **Reconstrucción de los hechos**: "Sacar foto" guarda cómo suena cada pista; después de tocar la mezcla, "¿Qué cambió?" te dice qué pista cambió de volumen, de color (la banda que más se movió) o de ancho estéreo.
+- **Tablero de corcho**: una polaroid por pista con su huella espectral, la voz en el centro, y un hilo rojo entre las pistas que chocan (con la banda y el porcentaje que comparten).
+
+El expediente, la foto y la pestaña elegida se guardan con el proyecto.
 
 ## Cómo funciona por dentro
 
@@ -47,16 +58,15 @@ cmake --build build --config Release
 
 ### Pruebas
 
-- `CulpablePruebas`: letra, detección de eses, proyección y comisaría.
-- `CulpableBanco`: una sesión simulada con Víctima, Testigos y Detective (sin DAW), que además guarda capturas de las tres ventanas.
+- `CulpablePruebas`: letra, detección de eses, proyección, comisaría, retraso entre pistas, mono, limitador y abuso de autoridad.
+- `CulpableBanco`: dos sesiones simuladas con Víctima, Testigos y Detective (sin DAW). La segunda es un tema con verso y estribillo (voz, synth, reverb, coros corridos, una pista ensanchada que se cancela en mono, bombo y guitarras) que pasa por todos los síntomas, delitos y modos. Guarda capturas de las ventanas (`CulpableBanco <carpeta>`).
 
 ## Pendiente (próximas versiones)
 
 - ARA en la Víctima (v2): análisis instantáneo, reanálisis de lo editado y sentencias que se mueven con la región.
 - Alineación fonética real de la letra (español e inglés) y separación más fina de eses duras.
-- Delitos que faltan: palabras asesinadas, asfixia, desaparición en el estribillo, fuego amigo, suplantación, falso testimonio, prueba en el celular, abuso de autoridad.
-- Síntomas "Se cae en mono" y "Pega en el limitador", modos Patrulla, Reconstrucción de los hechos y Tablero de corcho.
-- Calibrar los perfiles por género con tomas reales.
+- Delitos que faltan: palabras asesinadas (necesita la alineación fonética) y falso testimonio.
+- Calibrar los perfiles por género y los umbrales de los síntomas nuevos con tomas y mezclas reales. Todo lo nuevo está probado en el banco simulado, no todavía en un DAW.
 
 ## Licencia de JUCE
 

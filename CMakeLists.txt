@@ -105,8 +105,10 @@ juce_add_plugin(CulpableDetective
     COPY_PLUGIN_AFTER_BUILD FALSE)
 target_sources(CulpableDetective PRIVATE ${CULPABLE_CORE}
     source/detective/Investigacion.cpp
+    source/detective/Patrulla.cpp
     source/detective/DetectiveProcessor.cpp
-    source/detective/DetectiveEditor.cpp)
+    source/detective/DetectiveEditor.cpp
+    source/detective/DetectiveVistas.cpp)
 culpable_configurar(CulpableDetective)
 
 # --- Pruebas ---------------------------------------------------------------
@@ -117,7 +119,8 @@ if(CULPABLE_TESTS)
         source/core/Comisaria.cpp
         source/victima/Letra.cpp
         source/victima/Forense.cpp
-        source/detective/Investigacion.cpp)
+        source/detective/Investigacion.cpp
+        source/detective/Patrulla.cpp)
     culpable_configurar(CulpablePruebas)
     target_compile_definitions(CulpablePruebas PRIVATE JUCE_USE_CURL=0)
 endif()
@@ -136,8 +139,10 @@ if(CULPABLE_TESTS)
         source/testigo/TestigoProcessor.cpp
         source/testigo/TestigoEditor.cpp
         source/detective/Investigacion.cpp
+        source/detective/Patrulla.cpp
         source/detective/DetectiveProcessor.cpp
-        source/detective/DetectiveEditor.cpp)
+        source/detective/DetectiveEditor.cpp
+        source/detective/DetectiveVistas.cpp)
     culpable_configurar(CulpableBanco)
     target_compile_definitions(CulpableBanco PRIVATE CULPABLE_BANCO=1 JUCE_MODAL_LOOPS_PERMITTED=1)
     # Usa main() de consola también en Windows

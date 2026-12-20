@@ -16,7 +16,8 @@ juce::String nombreCorto (const Sospechoso& s)
 }
 } // namespace
 
-DetectiveEditor::DetectiveEditor (DetectiveProcessor& p) : AudioProcessorEditor (p), proc (p)
+DetectiveEditor::DetectiveEditor (DetectiveProcessor& p)
+    : AudioProcessorEditor (p), proc (p), vistaPatrulla (p), vistaReconstruccion (p), vistaTablero (p)
 {
     setLookAndFeel (&laf);
     setWantsKeyboardFocus (true);
@@ -28,8 +29,13 @@ DetectiveEditor::DetectiveEditor (DetectiveProcessor& p) : AudioProcessorEditor 
     addAndMakeVisible (alto);
 
     sintoma.addItem (T ("Síntoma: lo detecta solo"), 1);
+    sintoma.addSectionHeading (T ("Síntomas de la mezcla"));
     for (int i = 0; i < (int) Sintoma::cantidad; ++i)
+    {
+        if (i == kPrimerDelito)
+            sintoma.addSectionHeading (T ("Delitos contra la voz"));
         sintoma.addItem (infoSintoma ((Sintoma) i).nombre + T (" · ") + infoSintoma ((Sintoma) i).explicacion, i + 2);
+    }
     sintoma.setSelectedId (proc.sintoma + 2, juce::dontSendNotification);
     sintoma.onChange = [this] { proc.sintoma = sintoma.getSelectedId() - 2; };
     addAndMakeVisible (sintoma);
@@ -41,7 +47,13 @@ DetectiveEditor::DetectiveEditor (DetectiveProcessor& p) : AudioProcessorEditor 
     addAndMakeVisible (genero);
 
     sobrio.setToggleState (proc.sobrio, juce::dontSendNotification);
-    sobrio.onClick = [this] { proc.sobrio = sobrio.getToggleState(); informe.setSobrio (proc.sobrio); };
+    sobrio.onClick = [this]
+    {
+        proc.sobrio = sobrio.getToggleState();
+        informe.setSobrio (proc.sobrio);
+        vistaPatrulla.setSobrio (proc.sobrio);
+        vistaReconstruccion.setSobrio (proc.sobrio);
+    };
     addAndMakeVisible (sobrio);
 
     informe.setSobrio (proc.sobrio);
@@ -63,10 +75,31 @@ DetectiveEditor::DetectiveEditor (DetectiveProcessor& p) : AudioProcessorEditor 
     for (auto* b : { &ejecutar, &apelarAntes, &apelarDespues, &deshacer })
         addAndMakeVisible (*b);
 
+    const char* nombres[] = { "¡ALTO! · Interrogatorio", "Patrulla · Expediente", "Reconstrucción de los hechos", "Tablero de corcho" };
+    for (int i = 0; i < 4; ++i)
+    {
+        auto& b = pestanas[(size_t) i];
+        b.setButtonText (T (nombres[i]));
+        b.setRadioGroupId (9);
+        b.setClickingTogglesState (true);
+        b.setColour (juce::TextButton::buttonColourId, color::pared.brighter (0.1f));
+        b.setColour (juce::TextButton::textColourOffId, color::tiza);
+        b.setColour (juce::TextButton::buttonOnColourId, color::manila);
+        b.setColour (juce::TextButton::textColourOnId, color::tinta);
+        b.onClick = [this, i] { if (pestanas[(size_t) i].getToggleState()) mostrarVista (i); };
+        addAndMakeVisible (b);
+    }
+    vistaPatrulla.setSobrio (proc.sobrio);
+    vistaReconstruccion.setSobrio (proc.sobrio);
+    addChildComponent (vistaPatrulla);
+    addChildComponent (vistaReconstruccion);
+    addChildComponent (vistaTablero);
+
     proc.addChangeListener (this);
     setResizable (true, true);
-    setResizeLimits (900, 600, 1800, 1200);
-    setSize (1040, 680);
+    setResizeLimits (960, 640, 1800, 1200);
+    setSize (1080, 720);
+    mostrarVista (proc.vista);
     evidenciaVista = proc.numeroEvidencia();
     inicioAnimacion = juce::Time::getMillisecondCounterHiRes() / 1000.0 - 10.0;
     sincronizar();
@@ -79,8 +112,23 @@ DetectiveEditor::~DetectiveEditor()
     setLookAndFeel (nullptr);
 }
 
+void DetectiveEditor::mostrarVista (int v)
+{
+    proc.vista = juce::jlimit (0, 3, v);
+    pestanas[(size_t) proc.vista].setToggleState (true, juce::dontSendNotification);
+    const bool alto0 = proc.vista == 0;
+    for (auto* c : std::initializer_list<juce::Component*> { &alto, &sintoma, &informe, &ejecutar, &apelarAntes, &apelarDespues, &deshacer })
+        c->setVisible (alto0);
+    vistaPatrulla.setVisible (proc.vista == 1);
+    vistaReconstruccion.setVisible (proc.vista == 2);
+    vistaTablero.setVisible (proc.vista == 3);
+    repaint();
+}
+
 void DetectiveEditor::changeListenerCallback (juce::ChangeBroadcaster*)
 {
+    if (! pestanas[(size_t) juce::jlimit (0, 3, proc.vista)].getToggleState())
+        mostrarVista (proc.vista);
     if (proc.numeroEvidencia() != evidenciaVista)
     {
         evidenciaVista = proc.numeroEvidencia();
@@ -174,6 +222,9 @@ void DetectiveEditor::paint (juce::Graphics& g)
     g.setFont (maquina (12.0f, true));
     g.drawText (juce::String (testigos) + (testigos == 1 ? T (" testigo conectado") : T (" testigos conectados")),
                 cab.reduced (18.0f, 0.0f).withTrimmedLeft (420.0f).removeFromLeft (220.0f), juce::Justification::centredLeft);
+
+    if (proc.vista != 0)
+        return;
 
     dibujarEscena (g, zonaEscena.toFloat());
     dibujarForense (g, zonaForense.toFloat());
@@ -397,6 +448,17 @@ void DetectiveEditor::resized()
     pie.removeFromRight (10);
     apelarDespues.setBounds (pie.removeFromRight (110));
     apelarAntes.setBounds (pie.removeFromRight (150));
+
+    auto filaPestanas = r.removeFromTop (40).reduced (14, 4);
+    const int anchoPestana = filaPestanas.getWidth() / 4;
+    for (auto& b : pestanas)
+        b.setBounds (filaPestanas.removeFromLeft (anchoPestana).reduced (2, 0));
+    {
+        auto contenido = r.withBottom (getHeight()).reduced (14, 10);
+        vistaPatrulla.setBounds (contenido);
+        vistaReconstruccion.setBounds (contenido);
+        vistaTablero.setBounds (contenido);
+    }
 
     r.reduce (14, 10);
     auto fila = r.removeFromTop (38);

@@ -20,6 +20,7 @@ TestigoEditor::TestigoEditor (TestigoProcessor& p) : AudioProcessorEditor (p), p
 
     posicion.addItem (T ("Pista (último en la cadena)"), 1);
     posicion.addItem (T ("Retorno de reverb o delay"), 2);
+    posicion.addItem (T ("Coros o dobles de la voz"), 3);
     for (int i = 1; i <= 8; ++i)
         posicion.addItem (T ("Cadena de la voz: paso ") + juce::String (i), 10 + i);
     posicion.onChange = [this]
@@ -27,6 +28,7 @@ TestigoEditor::TestigoEditor (TestigoProcessor& p) : AudioProcessorEditor (p), p
         const int id = posicion.getSelectedId();
         if (id == 1) proc.setPosicion (bus::posPista, 1);
         else if (id == 2) proc.setPosicion (bus::posRetorno, 1);
+        else if (id == 3) proc.setPosicion (bus::posCoros, 1);
         else proc.setPosicion (bus::posCadenaVoz, id - 10);
     };
     posicion.setTooltip (T ("En la cadena de la voz: el paso 1 va primero (la toma cruda); la Víctima va al final."));
@@ -55,7 +57,8 @@ TestigoEditor::~TestigoEditor()
 void TestigoEditor::sincronizar()
 {
     nombre.setText (proc.nombre(), juce::dontSendNotification);
-    const int id = proc.posicion == bus::posPista ? 1 : proc.posicion == bus::posRetorno ? 2 : 10 + proc.paso;
+    const int id = proc.posicion == bus::posPista ? 1 : proc.posicion == bus::posRetorno ? 2
+                 : proc.posicion == bus::posCoros ? 3 : 10 + proc.paso;
     posicion.setSelectedId (id, juce::dontSendNotification);
     apelar.setVisible (proc.haySentencia());
     anular.setVisible (proc.haySentencia());

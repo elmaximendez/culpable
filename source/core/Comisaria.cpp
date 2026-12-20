@@ -8,7 +8,7 @@ namespace culpable::bus
 namespace
 {
 constexpr uint32_t kMagia = 0x43554c50; // "CULP"
-constexpr uint32_t kVersion = 1;
+constexpr uint32_t kVersion = 2;
 
 juce::File archivoComisaria()
 {
@@ -200,7 +200,7 @@ Meta Comisaria::leerMeta (int i) const
     return m;
 }
 
-void Comisaria::escribirCuadro (int i, int64_t pos, const float* reim) noexcept
+void Comisaria::escribirCuadro (int i, int64_t pos, const float* reim, const float* reimLado, float pico) noexcept
 {
     if (mem == nullptr || i < 0 || i >= kSlots)
         return;
@@ -210,16 +210,32 @@ void Comisaria::escribirCuadro (int i, int64_t pos, const float* reim) noexcept
     escribirConSeq (c.seq, [&]
     {
         c.pos = pos;
+        c.pico = pico;
         for (int k = 0; k < kBins; ++k)
         {
             c.re[k] = reim[2 * k];
             c.im[k] = reim[2 * k + 1];
+        }
+        c.tieneLado = reimLado != nullptr ? 1 : 0;
+        if (reimLado != nullptr)
+        {
+            for (int k = 0; k < kBinsLado; ++k)
+            {
+                c.ladoRe[k] = reimLado[2 * k];
+                c.ladoIm[k] = reimLado[2 * k + 1];
+            }
         }
     });
     lugar.ultimoCuadro.store (indice, std::memory_order_release);
 }
 
 bool Comisaria::leerCuadro (int i, int64_t indice, float* re, float* im) const noexcept
+{
+    Extra nada;
+    return leerCuadro (i, indice, re, im, nada);
+}
+
+bool Comisaria::leerCuadro (int i, int64_t indice, float* re, float* im, Extra& extra) const noexcept
 {
     if (mem == nullptr || i < 0 || i >= kSlots)
         return false;
@@ -228,8 +244,15 @@ bool Comisaria::leerCuadro (int i, int64_t indice, float* re, float* im) const n
     const bool ok = leerConSeq (c.seq, [&]
     {
         pos = c.pos;
+        extra.pico = c.pico;
+        extra.tieneLado = c.tieneLado != 0;
         std::memcpy (re, c.re, sizeof (float) * kBins);
         std::memcpy (im, c.im, sizeof (float) * kBins);
+        if (extra.tieneLado && extra.ladoRe != nullptr && extra.ladoIm != nullptr)
+        {
+            std::memcpy (extra.ladoRe, c.ladoRe, sizeof (float) * kBinsLado);
+            std::memcpy (extra.ladoIm, c.ladoIm, sizeof (float) * kBinsLado);
+        }
     });
     return ok && pos == indice * kSalto;
 }
@@ -288,6 +311,7 @@ void Comisaria::escribirSentencia (int i, const DatosSentencia& s)
         lugar.sentLoHz = s.loHz;
         lugar.sentHiHz = s.hiHz;
         lugar.sentDb = s.db;
+        lugar.sentTipo = s.tipo;
     });
     lugar.sentSuspendida.store (0);
 }
@@ -307,6 +331,7 @@ DatosSentencia Comisaria::leerSentencia (int i, uint32_t& seqVista, bool& cambio
             s.loHz = lugar.sentLoHz;
             s.hiHz = lugar.sentHiHz;
             s.db = lugar.sentDb;
+            s.tipo = lugar.sentTipo;
         }, &leida))
     {
         cambio = leida != seqVista;

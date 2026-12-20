@@ -2,6 +2,7 @@
 
 #include "../core/Estilo.h"
 #include "DetectiveProcessor.h"
+#include "DetectiveVistas.h"
 
 namespace culpable
 {
@@ -22,6 +23,7 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override;
     void sincronizar();
+    void mostrarVista (int v);
 
     void dibujarEscena (juce::Graphics&, juce::Rectangle<float>);
     void dibujarForense (juce::Graphics&, juce::Rectangle<float>);
@@ -38,6 +40,11 @@ private:
     juce::ToggleButton sobrio { "Modo sobrio" };
     estilo::MaquinaDeEscribir informe;
     juce::TextButton ejecutar { "Ejecutar sentencia" }, apelarAntes { "Antes" }, apelarDespues { T ("Después") }, deshacer { "Deshacer" };
+
+    std::array<juce::TextButton, 4> pestanas;
+    VistaPatrulla vistaPatrulla;
+    VistaReconstruccion vistaReconstruccion;
+    VistaTablero vistaTablero;
 
     juce::Rectangle<int> zonaEscena, zonaForense, zonaRueda, zonaInforme;
     double inicioAnimacion = 0.0;

@@ -3,6 +3,7 @@
 #include "../core/Comisaria.h"
 #include "../core/Cuadrador.h"
 #include "Investigacion.h"
+#include "Patrulla.h"
 
 namespace culpable
 {
@@ -55,6 +56,11 @@ public:
     int sintoma = -1; // Sintoma::automatico
     int genero = 0;
     bool sobrio = false;
+    int vista = 0; // pestaña: 0 ¡ALTO!, 1 Patrulla, 2 Reconstrucción, 3 Tablero
+
+    Patrulla& patrulla() { return *patrullero; }
+    /** Lleva un caso del Expediente a la sala de interrogatorio (¡ALTO!). */
+    void abrirCaso (const Caso& c);
 
     static constexpr int kCubeta = 256;
     static constexpr int kCubetas = 512;
@@ -64,8 +70,9 @@ private:
 
     std::shared_ptr<bus::Comisaria> comisaria;
     int lugar = -1;
+    std::unique_ptr<Patrulla> patrullero;
     Cuadrador cuadrador;
-    std::vector<float> mono;
+    std::vector<float> mono, lado;
     double sr = 48000.0;
 
     juce::AudioParameterBool* parametroMarcar = nullptr;

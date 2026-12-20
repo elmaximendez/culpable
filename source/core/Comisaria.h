@@ -20,6 +20,7 @@ constexpr int kOrdenFft = 11;
 constexpr int kTamFft = 1 << kOrdenFft; // 2048
 constexpr int kSalto = kTamFft / 2;     // 1024
 constexpr int kBins = kTamFft / 2 + 1;  // 1025
+constexpr int kBinsLado = kTamFft / 4 + 1; // lado estéreo hasta sr/4 (12 kHz a 48 kHz)
 constexpr int kFrames = 192;            // ~4 s a 48 kHz
 constexpr int kSlots = 32;
 constexpr int kMaxIntervalos = 4096;
@@ -37,7 +38,8 @@ enum Posicion : int32_t
 {
     posPista = 0,     // último en la cadena de una pista
     posCadenaVoz = 1, // dentro de la cadena de la voz principal (paso 1, 2, ...)
-    posRetorno = 2    // en un retorno de reverb o delay
+    posRetorno = 2,   // en un retorno de reverb o delay
+    posCoros = 3      // coros o dobles de la voz principal
 };
 
 enum Condicion : int32_t
@@ -47,13 +49,23 @@ enum Condicion : int32_t
     condEnEses = 2
 };
 
+enum TipoSentencia : int32_t
+{
+    sentEq = 0,      // recorte de EQ en una banda
+    sentAngostar = 1 // baja el lado (L-R) en una banda: para lo que se cae en mono
+};
+
 struct Cuadro
 {
     std::atomic<uint32_t> seq;
-    uint32_t reservado;
-    int64_t pos; // posición de línea de tiempo donde termina el cuadro
-    float re[kBins];
+    int32_t tieneLado; // 0 si la pista es mono
+    int64_t pos;       // posición de línea de tiempo donde termina el cuadro
+    float pico;        // pico de muestra en los últimos kSalto
+    float reservado;
+    float re[kBins];   // centro (L+R)/2
     float im[kBins];
+    float ladoRe[kBinsLado]; // lado (L-R)/2
+    float ladoIm[kBinsLado];
 };
 
 struct Intervalo
@@ -84,7 +96,8 @@ struct Lugar
     // Sentencia que dicta el Detective y ejecuta el Testigo.
     std::atomic<uint32_t> sentSeq;
     int32_t sentActiva, sentCondicion;
-    float sentLoHz, sentHiHz, sentDb, reservado2;
+    float sentLoHz, sentHiHz, sentDb;
+    int32_t sentTipo;
     std::atomic<int32_t> sentSuspendida; // Apelar: escuchar "antes"
 
     Cuadro cuadros[kFrames];
@@ -113,6 +126,7 @@ struct DatosSentencia
 {
     bool activa = false;
     int condicion = condSiempre;
+    int tipo = sentEq;
     float loHz = 0, hiHz = 0, db = 0;
 };
 
@@ -136,9 +150,19 @@ public:
     void escribirMeta (int lugar, int rol, int posicion, int paso, const juce::String& nombre, double sr);
     Meta leerMeta (int lugar) const;
 
-    /** reim: salida intercalada de juce::dsp::FFT::performRealOnlyForwardTransform. */
-    void escribirCuadro (int lugar, int64_t pos, const float* reim) noexcept;
+    /** reim: salida intercalada de juce::dsp::FFT::performRealOnlyForwardTransform.
+        reimLado: lo mismo para (L-R)/2, o nullptr si la pista es mono. */
+    void escribirCuadro (int lugar, int64_t pos, const float* reim, const float* reimLado = nullptr, float pico = 0.0f) noexcept;
     bool leerCuadro (int lugar, int64_t indice, float* re, float* im) const noexcept;
+
+    struct Extra
+    {
+        bool tieneLado = false;
+        float pico = 0.0f;
+        float* ladoRe = nullptr; // kBinsLado, o nullptr para no leerlo
+        float* ladoIm = nullptr;
+    };
+    bool leerCuadro (int lugar, int64_t indice, float* re, float* im, Extra& extra) const noexcept;
     int64_t ultimoCuadro (int lugar) const noexcept;
 
     void publicarTabla (Tabla& t, const std::vector<Intervalo>& v);
