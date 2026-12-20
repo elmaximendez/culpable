@@ -168,7 +168,11 @@ void VistaPatrulla::paint (juce::Graphics& g)
     for (double t = 0; t <= maxT; t += paso)
     {
         g.setColour (color::suave.withAlpha (0.7f));
-        g.drawText (formatoTiempo (t).dropLastCharacters (2), juce::Rectangle<float> (xDe (t), pista.getBottom() - 13.0f, 50.0f, 13.0f), juce::Justification::left);
+        // La última marca se alinea a la derecha para no salirse de la tarjeta.
+        const bool alFinal = xDe (t) + 50.0f > pista.getRight();
+        g.drawText (formatoTiempo (t).dropLastCharacters (2),
+                    juce::Rectangle<float> (alFinal ? pista.getRight() - 50.0f : xDe (t), pista.getBottom() - 13.0f, 50.0f, 13.0f),
+                    alFinal ? juce::Justification::right : juce::Justification::left);
     }
     for (int i = 0; i < (int) casos.size(); ++i)
     {
@@ -275,6 +279,13 @@ void VistaPatrulla::mouseDown (const juce::MouseEvent& e)
             if (t >= casos[(size_t) i].inicio - 1.0 && t <= casos[(size_t) i].fin + 1.0)
                 seleccionado = i;
     }
+    refrescar();
+    repaint();
+}
+
+void VistaPatrulla::elegirCaso (int i)
+{
+    seleccionado = i >= 0 && i < (int) casos.size() ? i : -1;
     refrescar();
     repaint();
 }

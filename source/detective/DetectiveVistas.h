@@ -16,6 +16,8 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void setSobrio (bool s) { detalle.setSobrio (s); secciones.setSobrio (s); }
+    /** Elige un caso de la lista, como si lo tocaras (lo usa el banco de pruebas). */
+    void elegirCaso (int i);
 
 private:
     void timerCallback() override;

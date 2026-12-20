@@ -198,7 +198,9 @@ static double energiaEn (const std::vector<float>& x, int64_t desde, const std::
 
 static void capturar (juce::Component& c, const juce::File& destino)
 {
-    auto img = c.createComponentSnapshot (c.getLocalBounds(), true, 1.0f);
+    // CULPABLE_ESCALA=3 saca las capturas a 3× (las de la web).
+    const float escala = juce::jlimit (1.0f, 4.0f, juce::SystemStats::getEnvironmentVariable ("CULPABLE_ESCALA", "1").getFloatValue());
+    auto img = c.createComponentSnapshot (c.getLocalBounds(), true, escala);
     juce::PNGImageFormat png;
     destino.deleteFile();
     juce::FileOutputStream out (destino);
@@ -507,6 +509,22 @@ static void sesionDos (const juce::File& carpeta)
                 CHEQUEAR (boton != nullptr, "la vista de reconstrucción tiene el botón \"¿Qué cambió?\"");
                 if (boton != nullptr)
                     boton->triggerClick();
+                for (int k = 0; k < 60; ++k) Sesion::bombear (25);
+            }
+            if (v == 1)
+            {
+                // En la patrulla, abrir el primer caso para que el expediente no quede vacío.
+                std::function<VistaPatrulla*(juce::Component&)> buscarVista = [&] (juce::Component& c) -> VistaPatrulla*
+                {
+                    if (auto* vp = dynamic_cast<VistaPatrulla*> (&c))
+                        return vp;
+                    for (auto* h : c.getChildren())
+                        if (auto* r = buscarVista (*h))
+                            return r;
+                    return nullptr;
+                };
+                if (auto* vp = buscarVista (*ed))
+                    vp->elegirCaso (0);
                 for (int k = 0; k < 60; ++k) Sesion::bombear (25);
             }
             capturar (*ed, carpeta.getChildFile (nombres[v]));
