@@ -1,24 +1,53 @@
 name: Compilar
 
+# Para gastar pocos minutos de Actions (el repo es privado: Windows cuenta doble y Mac cuenta 10 veces):
+# - En un pull request corre sólo Linux (compila y pasa las pruebas y el banco).
+# - Al mergear a main corren las tres plataformas.
+# - A mano (pestaña Actions → Compilar → Run workflow) elegís qué plataformas compilar.
+# - Si sólo cambian archivos .md no corre nada, y un push nuevo cancela la corrida anterior de la misma rama.
 on:
-  push:
   pull_request:
+    paths-ignore:
+      - '**/*.md'
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
   workflow_dispatch:
+    inputs:
+      plataformas:
+        description: 'Qué compilar'
+        type: choice
+        default: todas
+        options:
+          - todas
+          - macOS
+          - Windows
+          - Linux
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   compilar:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - nombre: macOS
-            os: macos-latest
-          - nombre: Windows
-            os: windows-latest
-          - nombre: Linux
-            os: ubuntu-24.04
+        include: >-
+          ${{ fromJSON(
+            github.event_name == 'pull_request' && '[{"nombre":"Linux","os":"ubuntu-24.04"}]'
+            || inputs.plataformas == 'macOS' && '[{"nombre":"macOS","os":"macos-latest"}]'
+            || inputs.plataformas == 'Windows' && '[{"nombre":"Windows","os":"windows-latest"}]'
+            || inputs.plataformas == 'Linux' && '[{"nombre":"Linux","os":"ubuntu-24.04"}]'
+            || '[{"nombre":"macOS","os":"macos-latest"},{"nombre":"Windows","os":"windows-latest"},{"nombre":"Linux","os":"ubuntu-24.04"}]'
+          ) }}
     name: ${{ matrix.nombre }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
     steps:
       - uses: actions/checkout@v4
 
@@ -28,13 +57,33 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev \
             libxext-dev libxcomposite-dev libxi-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev \
-            libgtk-3-dev libwebkit2gtk-4.1-dev xvfb ninja-build
+            libgtk-3-dev libwebkit2gtk-4.1-dev xvfb ninja-build ccache
+
+      # Linux guarda lo ya compilado (ccache): las corridas siguientes sólo recompilan lo que cambió.
+      - name: Caché de compilación (Linux)
+        if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-linux-${{ github.sha }}
+          restore-keys: ccache-linux-
+
+      - name: Configurar (Linux)
+        if: runner.os == 'Linux'
+        run: >-
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Configurar
+        if: runner.os != 'Linux'
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 
       - name: Compilar
         run: cmake --build build --config Release --parallel 4
+
+      - name: Uso de la caché (Linux)
+        if: runner.os == 'Linux'
+        run: ccache --show-stats
 
       - name: Pruebas
         if: runner.os == 'Linux'
