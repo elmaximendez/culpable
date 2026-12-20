@@ -554,6 +554,12 @@ void VictimaProcessor::recibirResultado (ResultadoForense r)
     textoInforme = resumen();
     if (r.eventosAlineados == 0 && letra.trim().isNotEmpty())
         textoInforme << T ("\nNo pude alinear la letra con las eses.");
+    else if (r.alineacionFonetica && r.lineasSinCantar == 1)
+        textoInforme << T ("\nSeguí la letra fono por fono. Una línea no está en esta toma.");
+    else if (r.alineacionFonetica && r.lineasSinCantar > 1)
+        textoInforme << T ("\nSeguí la letra fono por fono. ") << r.lineasSinCantar << T (" líneas no están en esta toma.");
+    else if (r.alineacionFonetica)
+        textoInforme << T ("\nSeguí la letra fono por fono.");
     sendChangeMessage();
 }
 

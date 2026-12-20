@@ -64,6 +64,8 @@ juce_add_plugin(CulpableVictima
     COPY_PLUGIN_AFTER_BUILD FALSE)
 target_sources(CulpableVictima PRIVATE ${CULPABLE_CORE}
     source/victima/Letra.cpp
+    source/victima/Fonetica.cpp
+    source/victima/Alineador.cpp
     source/victima/Forense.cpp
     source/victima/VictimaProcessor.cpp
     source/victima/VictimaEditor.cpp
@@ -116,6 +118,8 @@ if(CULPABLE_TESTS)
         tests/Pruebas.cpp
         source/core/Comisaria.cpp
         source/victima/Letra.cpp
+        source/victima/Fonetica.cpp
+        source/victima/Alineador.cpp
         source/victima/Forense.cpp
         source/detective/Investigacion.cpp)
     culpable_configurar(CulpablePruebas)
@@ -129,6 +133,8 @@ if(CULPABLE_TESTS)
         tests/Banco.cpp
         ${CULPABLE_CORE}
         source/victima/Letra.cpp
+        source/victima/Fonetica.cpp
+        source/victima/Alineador.cpp
         source/victima/Forense.cpp
         source/victima/VictimaProcessor.cpp
         source/victima/VictimaEditor.cpp

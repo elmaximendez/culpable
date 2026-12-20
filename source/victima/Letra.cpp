@@ -3,32 +3,6 @@
 namespace culpable
 {
 
-namespace
-{
-juce::juce_wchar sinTilde (juce::juce_wchar c)
-{
-    // minúscula sin depender del locale del sistema
-    if (c >= 'A' && c <= 'Z') c += 32;
-    else if (c >= 0xc0 && c <= 0xde && c != 0xd7) c += 32;
-    switch (c)
-    {
-        case 0xe1: case 0xe0: case 0xe4: case 0xe2: return 'a';
-        case 0xe9: case 0xe8: case 0xeb: case 0xea: return 'e';
-        case 0xed: case 0xec: case 0xef: case 0xee: return 'i';
-        case 0xf3: case 0xf2: case 0xf6: case 0xf4: return 'o';
-        case 0xfa: case 0xf9: case 0xfc: case 0xfb: return 'u';
-        case 0xe7: return 's'; // ç
-        default: return c;
-    }
-}
-
-bool esLetra (juce::juce_wchar c)
-{
-    // iswalpha depende del locale: con "C" no reconoce á, ñ, ü...
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '\''
-        || (c >= 0xc0 && c <= 0x24f && c != 0xd7 && c != 0xf7);
-}
-} // namespace
 
 Letra Letra::analizar (const juce::String& texto)
 {
@@ -39,7 +13,7 @@ Letra Letra::analizar (const juce::String& texto)
     for (auto p = texto.getCharPointer(); ! p.isEmpty(); ++p)
     {
         const auto c = *p;
-        if (esLetra (c))
+        if (letras::esLetra (c))
             actual += juce::String::charToString (c);
         else if (actual.isNotEmpty())
         {
@@ -55,7 +29,7 @@ Letra Letra::analizar (const juce::String& texto)
     {
         juce::Array<juce::juce_wchar> letras;
         for (auto p = l.palabras[w].getCharPointer(); ! p.isEmpty(); ++p)
-            letras.add (sinTilde (*p));
+            letras.add (letras::sinTilde (*p));
 
         auto en = [&] (int i) -> juce::juce_wchar { return i >= 0 && i < letras.size() ? letras[i] : 0; };
         auto agregar = [&] (const char* t, bool dura)

@@ -18,6 +18,65 @@ struct CuadroVoz
     int64_t centro = 0;
     float totalDb = -120, cuerpoDb = -120, sibDb = -120, asperoDb = -120;
     float sibHz = 0, asperoHz = 0;
+    float sonoridad = 0;
+};
+
+/** Qué tan periódico es un cuadro: el pico de la autocorrelación normalizada en el rango
+    de alturas de una voz (corregida por la autocorrelación de la ventana, como Boersma). */
+class Sonoridad
+{
+public:
+    Sonoridad (double sr, const std::vector<float>& ventana)
+        : fft (kOrden + 1), trabajo ((size_t) kN * 4, 0.0f)
+    {
+        lagMin = std::max (2, (int) (sr / 600.0));
+        lagMax = std::min ((int) (sr / 70.0), (int) (kN * 0.6));
+        std::fill (trabajo.begin(), trabajo.end(), 0.0f);
+        std::copy (ventana.begin(), ventana.end(), trabajo.begin());
+        autocorrelar();
+        deVentana.assign (trabajo.begin(), trabajo.begin() + lagMax + 1);
+    }
+
+    /** x: el cuadro ya multiplicado por la ventana (kN muestras). */
+    float medir (const float* x)
+    {
+        std::fill (trabajo.begin(), trabajo.end(), 0.0f);
+        std::copy (x, x + kN, trabajo.begin());
+        autocorrelar();
+        const float r0 = trabajo[0];
+        if (r0 <= 1.0e-12f)
+            return 0.0f;
+        float mejor = 0.0f;
+        for (int lag = lagMin; lag <= lagMax; ++lag)
+        {
+            const float w = deVentana[(size_t) lag] / deVentana[0];
+            if (w < 0.1f)
+                break;
+            const float v = trabajo[(size_t) lag] / r0 / w;
+            // pico local
+            if (v > mejor && trabajo[(size_t) lag] >= trabajo[(size_t) lag - 1] && trabajo[(size_t) lag] >= trabajo[(size_t) lag + 1])
+                mejor = v;
+        }
+        return juce::jlimit (0.0f, 1.0f, mejor);
+    }
+
+private:
+    void autocorrelar()
+    {
+        fft.performRealOnlyForwardTransform (trabajo.data(), true);
+        const int bins = kN + 1; // de una FFT de 2·kN
+        for (int k = 0; k < bins; ++k)
+        {
+            const float re = trabajo[(size_t) (2 * k)], im = trabajo[(size_t) (2 * k + 1)];
+            trabajo[(size_t) (2 * k)] = re * re + im * im;
+            trabajo[(size_t) (2 * k + 1)] = 0.0f;
+        }
+        fft.performRealOnlyInverseTransform (trabajo.data());
+    }
+
+    juce::dsp::FFT fft;
+    std::vector<float> trabajo, deVentana;
+    int lagMin = 2, lagMax = 600;
 };
 
 float percentil (std::vector<float> v, float p)
@@ -110,6 +169,8 @@ ResultadoForense Forense::analizar (const std::vector<Segmento>& tramos, double 
 
     std::vector<CuadroVoz> cuadros;
     std::vector<int> tramoDeCuadro;
+    Sonoridad sonoridad (sr, ventana);
+    std::vector<float> enVentana ((size_t) kN);
 
     for (size_t t = 0; t < tramos.size(); ++t)
     {
@@ -128,12 +189,13 @@ ResultadoForense Forense::analizar (const std::vector<Segmento>& tramos, double 
         for (int a = 0; a + kN <= n; a += kHop)
         {
             for (int i = 0; i < kN; ++i)
-                trabajo[(size_t) i] = s.muestras[(size_t) (a + i)] * ventana[(size_t) i];
+                enVentana[(size_t) i] = trabajo[(size_t) i] = s.muestras[(size_t) (a + i)] * ventana[(size_t) i];
             std::fill (trabajo.begin() + kN, trabajo.end(), 0.0f);
             fft.performFrequencyOnlyForwardTransform (trabajo.data(), true);
 
             CuadroVoz c;
             c.centro = s.inicio + a + kN / 2;
+            c.sonoridad = sonoridad.medir (enVentana.data());
             double tot = 0, cue = 0, asp = 0, sib = 0, sibPeso = 0, aspMax = 0;
             int aspPico = bAsp0;
             for (int k = bTot0; k <= bTot1; ++k)
@@ -286,8 +348,91 @@ ResultadoForense Forense::analizar (const std::vector<Segmento>& tramos, double 
         dictarSugerencia (res.evidencias[i], codigo);
     }
 
+    // Letra: primero la alineación fono por fono; si no cierra, la de v1 (por secuencia de eses).
+    const auto fonetica = Fonetica::transcribir (textoLetra);
+    if (! fonetica.fonos.empty())
+    {
+        std::vector<RasgosCuadro> rasgos;
+        rasgos.reserve (cuadros.size());
+        for (size_t i = 0; i < cuadros.size(); ++i)
+        {
+            const auto& c = cuadros[i];
+            RasgosCuadro x;
+            x.centro = c.centro;
+            x.totalDb = c.totalDb;
+            x.cuerpoDb = c.cuerpoDb;
+            x.sibDb = c.sibDb;
+            x.sonoridad = c.sonoridad;
+            const bool mismoTramo = i >= 2 && tramoDeCuadro[i - 2] == tramoDeCuadro[i];
+            x.flujoDb = mismoTramo ? c.totalDb - cuadros[i - 2].totalDb : 0.0f;
+            rasgos.push_back (x);
+        }
+        const auto al = Alineador::alinear (fonetica, rasgos, sr, kHop, techo, umbralVoz);
+        if (al.ok)
+        {
+            const auto tolerancia = (int64_t) (0.015 * sr);
+            std::vector<int> elegido (res.evidencias.size(), -1);
+            int candidatas = 0, encontradas = 0;
+            for (size_t i = 0; i < res.evidencias.size(); ++i)
+            {
+                const auto& e = res.evidencias[i];
+                if (e.tipo == TipoEvidencia::aspereza)
+                    continue;
+                ++candidatas;
+                int64_t mejor = 0;
+                for (size_t k = 0; k < al.fonos.size(); ++k)
+                {
+                    const auto& fa = al.fonos[k];
+                    if (! fonetica.fonos[(size_t) fa.fono].puedeSerEse())
+                        continue;
+                    const auto solape = std::min (e.fin, fa.fin + tolerancia) - std::max (e.inicio, fa.inicio - tolerancia);
+                    if (solape > mejor)
+                    {
+                        mejor = solape;
+                        elegido[i] = (int) k;
+                    }
+                }
+                encontradas += elegido[i] >= 0 ? 1 : 0;
+            }
+
+            // Si la mayoría de las eses cae sobre una consonante que puede sonar como ese,
+            // la alineación es creíble.
+            if (candidatas < 3 || encontradas * 2 >= candidatas)
+            {
+                res.alineacionFonetica = true;
+                res.lineasSinCantar = al.lineasSaltadas;
+                res.palabras = al.palabras;
+                for (size_t i = 0; i < res.evidencias.size(); ++i)
+                {
+                    auto& e = res.evidencias[i];
+                    if (elegido[i] >= 0)
+                    {
+                        const auto& f = fonetica.fonos[(size_t) al.fonos[(size_t) elegido[i]].fono];
+                        e.palabra = fonetica.palabras[f.palabra];
+                        e.letraConsonante = f.texto;
+                        // La letra dice si es una ese suave (s, z, ce) o dura (t, ch, k).
+                        e.tipo = f.esDura() ? TipoEvidencia::dura : TipoEvidencia::suave;
+                        dictarSugerencia (e, codigo);
+                        ++res.eventosAlineados;
+                    }
+                    else
+                    {
+                        // Sin consonante: al menos la palabra donde cae.
+                        const auto centro = (e.inicio + e.fin) / 2;
+                        for (auto& fa : al.fonos)
+                            if (centro >= fa.inicio && centro < fa.fin)
+                            {
+                                e.palabra = fonetica.palabras[fonetica.fonos[(size_t) fa.fono].palabra];
+                                break;
+                            }
+                    }
+                }
+            }
+        }
+    }
+
     const auto letra = Letra::analizar (textoLetra);
-    if (! letra.consonantes.empty())
+    if (! res.alineacionFonetica && ! letra.consonantes.empty())
     {
         std::vector<int> indices;
         std::vector<bool> duros;

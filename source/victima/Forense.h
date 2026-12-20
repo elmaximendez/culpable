@@ -3,6 +3,7 @@
 #include "../core/Comisaria.h"
 #include "../core/Perfiles.h"
 #include "Evidencia.h"
+#include "Alineador.h"
 #include "Letra.h"
 
 #include <map>
@@ -41,6 +42,9 @@ struct ResultadoForense
     std::vector<bus::Intervalo> frases;
     std::vector<TramoHuella> huella;
     int eventosAlineados = 0;
+    bool alineacionFonetica = false;                      // la letra se alineó fono por fono
+    int lineasSinCantar = 0;                              // líneas de la letra que no están en la toma
+    std::vector<std::pair<int64_t, int64_t>> palabras;    // cuándo suena cada palabra (-1 si no se cantó)
 };
 
 class Forense
