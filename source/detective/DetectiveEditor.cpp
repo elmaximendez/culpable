@@ -238,6 +238,31 @@ void DetectiveEditor::dibujarEscena (juce::Graphics& g, juce::Rectangle<float> r
             const float h = picos[i] / maximo * onda.getHeight() * 0.48f;
             g.fillRect (onda.getX() + (float) i * ancho, onda.getCentreY() - h, std::max (1.0f, ancho - 0.5f), 2.0f * h);
         }
+
+        // "Pega en el limitador": los golpes que llegan arriba, en rojo, y la línea del pico.
+        if (v.ok && v.sintoma == Sintoma::limitador)
+        {
+            const float umbral = maximo * 0.79f; // 2 dB debajo del pico
+            const float yPico = onda.getCentreY() - onda.getHeight() * 0.48f;
+            for (size_t i = 0; i < picos.size(); ++i)
+            {
+                if (picos[i] < umbral)
+                    continue;
+                const float h = picos[i] / maximo * onda.getHeight() * 0.48f;
+                const auto barra = juce::Rectangle<float> (onda.getX() + (float) i * ancho, onda.getCentreY() - h, std::max (1.0f, ancho - 0.5f), 2.0f * h);
+                g.setColour (color::rojo.withAlpha (0.25f));
+                g.fillRect (barra.expanded (2.0f, 0.0f));
+                g.setColour (color::rojo.brighter (0.2f));
+                g.fillRect (barra);
+            }
+            g.setColour (color::rojo.withAlpha (0.7f));
+            const float guiones[] = { 6.0f, 4.0f };
+            g.drawDashedLine ({ onda.getX(), yPico, onda.getRight(), yPico }, guiones, 2, 1.0f);
+            g.drawDashedLine ({ onda.getX(), 2.0f * onda.getCentreY() - yPico, onda.getRight(), 2.0f * onda.getCentreY() - yPico }, guiones, 2, 1.0f);
+            g.setFont (maquina (11.0f, true));
+            g.drawText (juce::String (v.picoDb, 1).replaceCharacter ('.', ',').replace ("-", T ("−")) + " dBFS",
+                        juce::Rectangle<float> (onda.getX() + 4.0f, yPico - 15.0f, 120.0f, 14.0f), juce::Justification::centredLeft);
+        }
     }
     dibujarCinta (g, r, T ("ESCENA DEL CRIMEN · NO PASAR"), 16.0f);
 
@@ -282,8 +307,10 @@ void DetectiveEditor::dibujarForense (juce::Graphics& g, juce::Rectangle<float> 
 
     // Rango visible: de todo el espectro (20 Hz–20 kHz) al zoom "ENHANCE" sobre la banda.
     const float lo0 = std::log10 (20.0f), hi0 = std::log10 ((float) std::min (20000.0, v.sampleRate * 0.45));
-    const float bandaLo = std::log10 (std::max (20.0f, v.info.loHz / 1.6f));
-    const float bandaHi = std::log10 (std::min (std::pow (10.0f, hi0), v.info.hiHz * 1.6f));
+    // "Pega en el limitador" no es de una banda: se ve el espectro entero, sin zoom.
+    const bool sinBanda = v.sintoma == Sintoma::limitador;
+    const float bandaLo = sinBanda ? lo0 : std::log10 (std::max (20.0f, v.info.loHz / 1.6f));
+    const float bandaHi = sinBanda ? hi0 : std::log10 (std::min (std::pow (10.0f, hi0), v.info.hiHz * 1.6f));
     const float suave = fZoom * fZoom * (3.0f - 2.0f * fZoom);
     const float lo = juce::jmap (suave, lo0, bandaLo), hi = juce::jmap (suave, hi0, bandaHi);
 
@@ -294,9 +321,12 @@ void DetectiveEditor::dibujarForense (juce::Graphics& g, juce::Rectangle<float> 
     auto yDe = [&] (float db) { return juce::jmap (juce::jlimit (-70.0f, 0.0f, db - maxDb), -70.0f, 0.0f, area.getBottom(), area.getY() + 4.0f); };
 
     // Banda del síntoma
-    g.setColour (color::rojo.withAlpha (0.18f + 0.2f * suave));
-    g.fillRect (juce::Rectangle<float>::leftTopRightBottom (std::max (area.getX(), xDe (v.info.loHz)), area.getY(),
-                                                             std::min (area.getRight(), xDe (v.info.hiHz)), area.getBottom()));
+    if (! sinBanda)
+    {
+        g.setColour (color::rojo.withAlpha (0.18f + 0.2f * suave));
+        g.fillRect (juce::Rectangle<float>::leftTopRightBottom (std::max (area.getX(), xDe (v.info.loHz)), area.getY(),
+                                                                 std::min (area.getRight(), xDe (v.info.hiHz)), area.getBottom()));
+    }
 
     juce::Path p;
     bool primero = true;
@@ -319,12 +349,42 @@ void DetectiveEditor::dibujarForense (juce::Graphics& g, juce::Rectangle<float> 
     g.setColour (color::verde.brighter (0.35f));
     g.strokePath (p, juce::PathStrokeType (1.4f));
 
+    // "Se cae en mono": el mismo master sumado a mono, en rojo. Donde se separa de
+    // la curva verde es lo que se pierde.
+    if (! v.espectroMonoDb.empty())
+    {
+        juce::Path pm;
+        bool primeroMono = true;
+        for (int k = 1; k < (int) v.espectroMonoDb.size(); ++k)
+        {
+            const float hz = (float) (k * v.sampleRate / bus::kTamFft);
+            const float x = xDe (hz);
+            if (x < area.getX() - 2 || x > area.getRight() + 2 || x > limiteScan)
+                continue;
+            const float y = yDe (v.espectroMonoDb[(size_t) k]);
+            if (primeroMono) { pm.startNewSubPath (x, y); primeroMono = false; }
+            else pm.lineTo (x, y);
+        }
+        g.setColour (color::rojo.withAlpha (0.15f));
+        g.strokePath (pm, juce::PathStrokeType (5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (color::rojo.brighter (0.3f));
+        g.strokePath (pm, juce::PathStrokeType (1.2f));
+        if (fZoom >= 1.0f)
+        {
+            g.setFont (maquina (11.0f, true));
+            g.setColour (color::verde.brighter (0.35f));
+            g.drawText (T ("ESTÉREO"), area.reduced (6.0f).withTrimmedTop (18.0f), juce::Justification::topRight);
+            g.setColour (color::rojo.brighter (0.3f));
+            g.drawText (T ("MONO"), area.reduced (6.0f).withTrimmedTop (32.0f), juce::Justification::topRight);
+        }
+    }
+
     if (fScan < 1.0f)
     {
         g.setColour (color::verde.withAlpha (0.9f));
         g.drawVerticalLine ((int) limiteScan, area.getY(), area.getBottom());
     }
-    else if (fZoom > 0.0f && fZoom < 1.0f)
+    else if (! sinBanda && fZoom > 0.0f && fZoom < 1.0f)
     {
         g.setFont (maquina (18.0f, true));
         textoConHalo (g, "ENHANCE", area, juce::Justification::centred, color::verde.brighter (0.3f), 0.2f);

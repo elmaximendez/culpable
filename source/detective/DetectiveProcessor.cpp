@@ -40,6 +40,7 @@ void DetectiveProcessor::prepareToPlay (double sampleRate, int bloque)
 {
     sr = sampleRate;
     mono.assign ((size_t) std::max (bloque, 32) * 2, 0.0f);
+    lado.assign (mono.size(), 0.0f);
     cuadrador.reiniciar();
     if (comisaria->ok())
         comisaria->escribirMeta (lugar, bus::rolDetective, bus::posPista, 0, "Master", sr);
@@ -65,8 +66,8 @@ void DetectiveProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     // El master entra al análisis tal cual (antes de la compensación de "Apelar").
     const float* x = aMono (buffer, mono);
     if (comisaria->ok() && lugar >= 0)
-        cuadrador.procesar (x, n, pos.muestra, corre,
-                            [this] (int64_t p, const float* reim) { comisaria->escribirCuadro (lugar, p, reim); });
+        cuadrador.procesar (x, aLado (buffer, lado), n, pos.muestra, corre,
+                            [this] (int64_t p, const float* reim, const float* reimLado) { comisaria->escribirCuadro (lugar, p, reim, reimLado); });
 
     if (corre)
     {
@@ -160,7 +161,10 @@ void DetectiveProcessor::ejecutarSentencia()
     // Estimación de cuánto baja el volumen del master con la sentencia, para que
     // "Apelar" compare antes y después al mismo volumen.
     const double resto = 1.0 - ultimo.fraccionBanda * quitado;
-    compensacionDb = (float) (10.0 * std::log10 (juce::jlimit (0.05, 1.0, resto)));
+    // Achicar el estéreo, dar vuelta una polaridad o bajar el ataque casi no cambian
+    // el volumen promedio: ahí "Apelar" compara sin compensar.
+    const bool cambiaVolumen = ultimo.sintoma != Sintoma::caeEnMono && ultimo.sintoma != Sintoma::limitador;
+    compensacionDb = cambiaVolumen ? (float) (10.0 * std::log10 (juce::jlimit (0.05, 1.0, resto))) : 0.0f;
     gananciaAntes.store (std::pow (10.0f, compensacionDb / 20.0f));
     sendChangeMessage();
 }

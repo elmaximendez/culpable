@@ -281,6 +281,7 @@ void VictimaProcessor::prepareToPlay (double sampleRate, int bloque)
 {
     sr = sampleRate;
     mono.assign ((size_t) std::max (bloque, 32) * 2, 0.0f);
+    lado.assign (mono.size(), 0.0f);
     gananciasBloque.assign ((size_t) std::max (bloque, 32) * 2, 1.0f);
     cuadrador.reiniciar();
     for (auto& e : eqEstado)
@@ -436,8 +437,8 @@ void VictimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     if (comisaria->ok() && lugar >= 0)
     {
         const float* salida = aMono (buffer, mono);
-        cuadrador.procesar (salida, n, pos.muestra, corre,
-                            [this] (int64_t p, const float* reim) { comisaria->escribirCuadro (lugar, p, reim); });
+        cuadrador.procesar (salida, aLado (buffer, lado), n, pos.muestra, corre,
+                            [this] (int64_t p, const float* reim, const float* reimLado) { comisaria->escribirCuadro (lugar, p, reim, reimLado); });
     }
 }
 

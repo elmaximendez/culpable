@@ -170,7 +170,7 @@ private:
     std::shared_ptr<bus::Comisaria> comisaria;
     int lugar = -1, lugarPreferido = -1;
     Cuadrador cuadrador;
-    std::vector<float> mono;
+    std::vector<float> mono, lado;
     std::vector<float> gananciasBloque;
     std::array<EstadoBiquad, 8> eqEstado {};
     Biquad eqFiltro;

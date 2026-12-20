@@ -65,7 +65,7 @@ private:
     std::shared_ptr<bus::Comisaria> comisaria;
     int lugar = -1;
     Cuadrador cuadrador;
-    std::vector<float> mono;
+    std::vector<float> mono, lado;
     double sr = 48000.0;
 
     juce::AudioParameterBool* parametroMarcar = nullptr;

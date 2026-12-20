@@ -16,6 +16,8 @@ enum class Sintoma : int
     sibilancia,
     retumbe,
     tapaLaVoz,
+    caeEnMono,
+    limitador,
     cantidad
 };
 
@@ -68,7 +70,11 @@ struct Veredicto
     float sinTestigo = 0;                // % que no explica ningún testigo
     juce::String informe;
     std::vector<float> espectroDb; // master promediado en la ventana (para dibujar)
+    std::vector<float> espectroMonoDb; // "Se cae en mono": el mismo master sumado a mono
     float fraccionBanda = 0;       // energía de la banda / energía total del master
+    float perdidaMonoDb = 0;       // "Se cae en mono": cuánto se pierde por cancelación en la banda
+    float picoDb = -100;           // "Pega en el limitador": pico del master (dBFS)
+    float crestaDb = 0;            // pico sobre el promedio
 };
 
 class Investigacion
@@ -82,6 +88,13 @@ public:
     static std::vector<double> estimarGanancias (const std::vector<std::vector<std::vector<std::complex<float>>>>& pistas,
                                                  const std::vector<std::vector<std::complex<float>>>& master,
                                                  int bin0, int bin1);
+
+    /** Igual que la otra, pero cada pista es medio + signo · lateral (L con +1, R con −1). */
+    static std::vector<double> estimarGanancias (const std::vector<std::vector<std::vector<std::complex<float>>>>& medio,
+                                                 const std::vector<std::vector<std::vector<std::complex<float>>>>& lado,
+                                                 const std::vector<std::vector<std::complex<float>>>& masterMedio,
+                                                 const std::vector<std::vector<std::complex<float>>>& masterLado,
+                                                 float signo, int bin0, int bin1);
 
     /** Aporte de cada pista (en %) a la energía del master en [bin0, bin1]. */
     static std::vector<double> proyectar (const std::vector<std::vector<std::vector<std::complex<float>>>>& pistas,

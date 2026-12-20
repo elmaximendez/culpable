@@ -9,7 +9,9 @@ namespace culpable
 /*  TESTIGO: último en cada pista, en los retornos de reverb y delay y, si se quiere,
     entre plugin y plugin de la cadena de la voz. No procesa nada por defecto: reporta
     lo que pasa en su pista a la Comisaría. Sólo cuando el Detective ejecuta una
-    sentencia aplica un recorte (siempre, mientras la voz canta, o sólo en las eses). */
+    sentencia la aplica: un recorte de EQ (siempre, mientras la voz canta, o sólo en
+    las eses), achicar el estéreo en una banda, dar vuelta la polaridad de un canal o
+    bajarle el ataque a los golpes. */
 class TestigoProcessor : public juce::AudioProcessor,
                          public juce::ChangeBroadcaster,
                          private juce::Timer
@@ -71,7 +73,7 @@ private:
     int lugar = -1;
     juce::String nombreHost, nombreManual;
     Cuadrador cuadrador;
-    std::vector<float> mono;
+    std::vector<float> mono, lado;
     double sr = 48000.0;
 
     bus::DatosSentencia sentencia;
@@ -81,6 +83,9 @@ private:
     std::array<EstadoBiquad, 8> estado {};
     Biquad filtro;
     float dbActual = 0.0f;
+    float polaridad = 1.0f;
+    float envRapida = 0.0f, envLenta = 0.0f, gananciaGolpe = 1.0f;
+    float atRapida = 0.0f, relRapida = 0.0f, atLenta = 0.0f, relLenta = 0.0f, suavizadoGolpe = 0.0f;
     std::atomic<float> nivel { -100.0f };
     int contador = 0;
 

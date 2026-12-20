@@ -35,16 +35,20 @@ constexpr int kBloque = 512;
 struct Senales
 {
     std::vector<float> voz, hats, pad;
+    std::vector<float> bombo, anchoL, anchoR; // en silencio salvo que se pidan
     std::vector<std::pair<int64_t, int64_t>> eses;
 };
 
-static Senales generar (double segundos)
+static Senales generar (double segundos, bool bombo = false, bool ancho = false)
 {
     Senales s;
     const int n = (int) (segundos * kSr);
     s.voz.assign ((size_t) n, 0.0f);
     s.hats.assign ((size_t) n, 0.0f);
     s.pad.assign ((size_t) n, 0.0f);
+    s.bombo.assign ((size_t) n, 0.0f);
+    s.anchoL.assign ((size_t) n, 0.0f);
+    s.anchoR.assign ((size_t) n, 0.0f);
     juce::Random r (11);
 
     juce::IIRFilter hp1, hp2, hh1, hh2, bp;
@@ -84,23 +88,52 @@ static Senales generar (double segundos)
 
     for (int k = 0; k < n; ++k)
         s.pad[(size_t) k] = 0.15f * bp.processSingleSampleRaw (r.nextFloat() - 0.5f);
+
+    // Bombo: un golpe grave cada 0,5 s, con un ataque que manda los picos del master.
+    if (bombo)
+        for (int g = (int) (0.25 * kSr); g < n; g += (int) (0.5 * kSr))
+        {
+            double fase = 0;
+            for (int k = 0; k < (int) (0.25 * kSr) && g + k < n; ++k)
+            {
+                const double t = (double) k / kSr;
+                fase += (50.0 + 90.0 * std::exp (-t / 0.02)) / kSr;
+                s.bombo[(size_t) (g + k)] = (float) (0.95 * std::exp (-t / 0.07) * std::sin (juce::MathConstants<double>::twoPi * fase));
+            }
+        }
+
+    // Sinte ancho: el canal derecho quedó con la polaridad dada vuelta (y un poco más bajo).
+    if (ancho)
+    {
+        juce::IIRFilter a1, a2;
+        a1.setCoefficients (juce::IIRCoefficients::makeBandPass (kSr, 400.0, 0.7));
+        a2.setCoefficients (juce::IIRCoefficients::makeBandPass (kSr, 1500.0, 0.7));
+        for (int k = 0; k < n; ++k)
+        {
+            const float x = 3.0f * a1.processSingleSampleRaw (r.nextFloat() - 0.5f) + 1.8f * a2.processSingleSampleRaw (r.nextFloat() - 0.5f);
+            s.anchoL[(size_t) k] = x;
+            s.anchoR[(size_t) k] = -0.85f * x;
+        }
+    }
     return s;
 }
 
 struct Sesion
 {
     Cabezal cabezal;
-    TestigoProcessor entradaVoz, hats, pad;
+    TestigoProcessor entradaVoz, hats, pad, bombo, ancho;
     VictimaProcessor victima;
     DetectiveProcessor detective;
     Biquad brillo;              // un "EQ" en la cadena de la voz que sube las eses
     std::array<EstadoBiquad, 2> estBrillo {};
-    juce::AudioBuffer<float> bv { 2, kBloque }, bh { 2, kBloque }, bp { 2, kBloque }, bm { 2, kBloque };
+    juce::AudioBuffer<float> bv { 2, kBloque }, bh { 2, kBloque }, bp { 2, kBloque }, bb { 2, kBloque }, ba { 2, kBloque }, bm { 2, kBloque };
+    std::vector<float> picoMaster; // max(|L|, |R|) del master, muestra por muestra, desde el último tocar()
+    int64_t inicioPicos = 0;
     juce::MidiBuffer midi;
 
     Sesion()
     {
-        for (juce::AudioProcessor* p : std::initializer_list<juce::AudioProcessor*> { &entradaVoz, &hats, &pad, &victima, &detective })
+        for (juce::AudioProcessor* p : std::initializer_list<juce::AudioProcessor*> { &entradaVoz, &hats, &pad, &bombo, &ancho, &victima, &detective })
         {
             p->setPlayHead (&cabezal);
             p->setPlayConfigDetails (2, 2, kSr, kBloque);
@@ -110,6 +143,8 @@ struct Sesion
         entradaVoz.setNombreManual ("Voz (entrada)");
         hats.setNombreManual ("Hi-hat");
         pad.setNombreManual ("Pad");
+        bombo.setNombreManual ("Bombo");
+        ancho.setNombreManual ("Sinte ancho");
         victima.nombrePista = "Voz principal";
         brillo.estanteAgudo (kSr, 4500.0, 5.0);
     }
@@ -119,6 +154,8 @@ struct Sesion
                 std::vector<float>* salidaHats = nullptr, double marcarEn = -1.0)
     {
         cabezal.sonando = true;
+        picoMaster.clear();
+        inicioPicos = (int64_t) (desde * kSr);
         for (int64_t p = (int64_t) (desde * kSr); p + kBloque <= (int64_t) (hasta * kSr); p += kBloque)
         {
             cabezal.muestra = p;
@@ -127,7 +164,10 @@ struct Sesion
                 bv.copyFrom (c, 0, s.voz.data() + p, kBloque);
                 bh.copyFrom (c, 0, s.hats.data() + p, kBloque);
                 bp.copyFrom (c, 0, s.pad.data() + p, kBloque);
+                bb.copyFrom (c, 0, s.bombo.data() + p, kBloque);
             }
+            ba.copyFrom (0, 0, s.anchoL.data() + p, kBloque);
+            ba.copyFrom (1, 0, s.anchoR.data() + p, kBloque);
             entradaVoz.processBlock (bv, midi);
             for (int c = 0; c < 2; ++c)
             {
@@ -138,6 +178,8 @@ struct Sesion
             victima.processBlock (bv, midi);
             hats.processBlock (bh, midi);
             pad.processBlock (bp, midi);
+            bombo.processBlock (bb, midi);
+            ancho.processBlock (ba, midi);
 
             if (salidaVoz != nullptr)
                 salidaVoz->insert (salidaVoz->end(), bv.getReadPointer (0), bv.getReadPointer (0) + kBloque);
@@ -149,7 +191,11 @@ struct Sesion
                 bm.copyFrom (c, 0, bv, c, 0, kBloque);
                 bm.addFrom (c, 0, bh, c, 0, kBloque, 0.8f); // fader del hi-hat
                 bm.addFrom (c, 0, bp, c, 0, kBloque);
+                bm.addFrom (c, 0, bb, c, 0, kBloque);
+                bm.addFrom (c, 0, ba, c, 0, kBloque, c == 0 ? 0.9f : 0.6f); // fader y paneo a la izquierda
             }
+            for (int i = 0; i < kBloque; ++i)
+                picoMaster.push_back (std::max (std::abs (bm.getSample (0, i)), std::abs (bm.getSample (1, i))));
             detective.processBlock (bm, midi);
 
             if (marcarEn > 0 && (double) p / kSr >= marcarEn)
@@ -168,7 +214,7 @@ struct Sesion
         cabezal.sonando = false;
         for (int k = 0; k < ms / 10; ++k)
         {
-            for (juce::AudioProcessor* p : std::initializer_list<juce::AudioProcessor*> { &entradaVoz, &victima, &hats, &pad, &detective })
+            for (juce::AudioProcessor* p : std::initializer_list<juce::AudioProcessor*> { &entradaVoz, &victima, &hats, &pad, &bombo, &ancho, &detective })
             {
                 juce::AudioBuffer<float> b (2, kBloque);
                 b.clear();
@@ -295,6 +341,86 @@ int main (int argc, char** argv)
     CHEQUEAR (bajaHats < -1.0f, "el hi-hat baja " + textoDb (bajaHats) + " sólo cuando cae sobre una ese");
     CHEQUEAR (std::abs (cambioFuera) < 0.5f, "fuera de las eses el hi-hat no cambia (" + textoDb (cambioFuera) + ")");
 
+    std::cout << "Detective: se cae en mono\n";
+    {
+        // Sin nada en contrafase, la mezcla aguanta.
+        se.detective.sintoma = (int) Sintoma::caeEnMono;
+        se.tocar (s, 1.0, 5.0, nullptr, nullptr, 4.5);
+        Sesion::bombear (50);
+        const auto& sano = se.detective.veredicto();
+        bool algunaSentencia = false;
+        for (auto& x : sano.sospechosos)
+            algunaSentencia = algunaSentencia || x.datos.activa;
+        CHEQUEAR (sano.ok && sano.perdidaMonoDb < 2.0f && ! algunaSentencia,
+                  "con todo al centro la mezcla aguanta en mono (pierde " + textoDb (sano.perdidaMonoDb) + ")");
+
+        const auto s2 = generar (9.0, false, true);
+        se.tocar (s2, 1.0, 5.0, nullptr, nullptr, 4.5);
+        Sesion::bombear (50);
+        const auto& v2 = se.detective.veredicto();
+        std::cout << v2.informe << "\n";
+        const Sospechoso* primero = v2.sospechosos.empty() ? nullptr : &v2.sospechosos.front();
+        CHEQUEAR (v2.ok && v2.perdidaMonoDb > 6.0f, "detecta la cancelación en mono (" + textoDb (v2.perdidaMonoDb) + ", "
+                  + textoHz (v2.info.loHz) + "–" + textoHz (v2.info.hiHz) + ")");
+        CHEQUEAR (primero != nullptr && primero->meta.nombre == "Sinte ancho" && primero->papel == Papel::culpable
+                  && primero->porcentaje > 70.0f, "acusa al sinte con la polaridad dada vuelta ("
+                  + (primero != nullptr ? juce::String (juce::roundToInt (primero->porcentaje)) : juce::String()) + "%)");
+        CHEQUEAR (primero != nullptr && primero->datos.activa && primero->datos.tipo == bus::tipoPolaridad,
+                  "la sentencia es dar vuelta la polaridad");
+
+        se.detective.ejecutarSentencia();
+        for (int k = 0; k < 20; ++k) Sesion::bombear (20);
+        CHEQUEAR (se.ancho.haySentencia(), "el Testigo del sinte recibe la sentencia: " + se.ancho.textoSentencia());
+        se.tocar (s2, 1.0, 5.0, nullptr, nullptr, 4.5);
+        Sesion::bombear (50);
+        CHEQUEAR (se.detective.veredicto().perdidaMonoDb < 2.0f,
+                  "después de la sentencia aguanta en mono (pierde " + textoDb (se.detective.veredicto().perdidaMonoDb) + ")");
+        se.detective.deshacer();
+        for (int k = 0; k < 10; ++k) Sesion::bombear (20);
+    }
+
+    std::cout << "Detective: pega en el limitador\n";
+    {
+        const auto s3 = generar (9.0, true, false);
+        se.detective.sintoma = (int) Sintoma::limitador;
+        se.tocar (s3, 1.0, 5.0, nullptr, nullptr, 4.5);
+        Sesion::bombear (50);
+        const auto& v3 = se.detective.veredicto();
+        std::cout << v3.informe << "\n";
+        const auto posFin = v3.posFin;
+        auto picoReal = [&] (const std::vector<float>& picos, int64_t inicio)
+        {
+            float m = 0;
+            for (int64_t p = posFin - (int64_t) (2.0 * kSr); p < posFin; ++p)
+                if (p - inicio >= 0 && p - inicio < (int64_t) picos.size())
+                    m = std::max (m, picos[(size_t) (p - inicio)]);
+            return juce::Decibels::gainToDecibels (m, -100.0f);
+        };
+        const float real = picoReal (se.picoMaster, se.inicioPicos);
+        CHEQUEAR (v3.ok && std::abs (v3.picoDb - real) < 1.0f, "mide el pico del master (" + juce::String (v3.picoDb, 1)
+                  + " dBFS; real " + juce::String (real, 1) + ")");
+        const Sospechoso* primero = v3.sospechosos.empty() ? nullptr : &v3.sospechosos.front();
+        float suma3 = 0;
+        for (auto& x : v3.sospechosos)
+            suma3 += x.porcentaje;
+        CHEQUEAR (primero != nullptr && primero->meta.nombre == "Bombo" && primero->papel == Papel::culpable,
+                  "acusa al bombo (" + (primero != nullptr ? juce::String (juce::roundToInt (primero->porcentaje)) : juce::String()) + "% de los picos)");
+        CHEQUEAR (std::abs (suma3 + v3.sinTestigo - 100.0f) < 0.5f && std::abs (v3.sinTestigo) < 5.0f, "los porcentajes de los picos suman 100");
+        CHEQUEAR (primero != nullptr && primero->datos.activa && primero->datos.tipo == bus::tipoTransitorios,
+                  "la sentencia es bajarle el ataque");
+
+        se.detective.ejecutarSentencia();
+        for (int k = 0; k < 20; ++k) Sesion::bombear (20);
+        se.detective.sintoma = (int) Sintoma::limitador;
+        se.tocar (s3, 1.0, 5.0, nullptr, nullptr, 4.5);
+        Sesion::bombear (50);
+        const float despues = picoReal (se.picoMaster, se.inicioPicos);
+        CHEQUEAR (despues < real - 1.0f, "con la sentencia el pico del master baja " + textoDb (despues - real));
+        se.detective.deshacer();
+        for (int k = 0; k < 10; ++k) Sesion::bombear (20);
+        se.detective.sintoma = (int) Sintoma::sibilancia;
+    }
+
     std::cout << "Evidencia alterada\n";
     {
         Senales otra = s;
@@ -327,6 +453,20 @@ int main (int argc, char** argv)
         capturar (*ev, carpeta.getChildFile ("victima.png"));
         capturar (*et, carpeta.getChildFile ("testigo.png"));
         capturar (*ed, carpeta.getChildFile ("detective.png"));
+        ed.reset();
+
+        se.detective.sintoma = (int) Sintoma::caeEnMono;
+        se.tocar (generar (9.0, false, true), 1.0, 5.0, nullptr, nullptr, 4.5);
+        std::unique_ptr<juce::AudioProcessorEditor> edMono (se.detective.createEditor());
+        for (int k = 0; k < 40; ++k) Sesion::bombear (25);
+        capturar (*edMono, carpeta.getChildFile ("detective-mono.png"));
+        edMono.reset();
+
+        se.detective.sintoma = (int) Sintoma::limitador;
+        se.tocar (generar (9.0, true, false), 1.0, 5.0, nullptr, nullptr, 4.5);
+        std::unique_ptr<juce::AudioProcessorEditor> edPicos (se.detective.createEditor());
+        for (int k = 0; k < 40; ++k) Sesion::bombear (25);
+        capturar (*edPicos, carpeta.getChildFile ("detective-limitador.png"));
     }
 
     sesion.reset();

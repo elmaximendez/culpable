@@ -47,13 +47,27 @@ enum Condicion : int32_t
     condEnEses = 2
 };
 
+/** Qué hace una sentencia en el Testigo. */
+enum TipoSentencia : int32_t
+{
+    tipoEq = 0,          // EQ en una banda (con su condición)
+    tipoLados = 1,       // achica el estéreo en una banda (EQ sólo del lateral, L−R)
+    tipoPolaridad = 2,   // da vuelta la polaridad del canal derecho
+    tipoTransitorios = 3 // le baja el ataque a los golpes
+};
+
 struct Cuadro
 {
     std::atomic<uint32_t> seq;
     uint32_t reservado;
     int64_t pos; // posición de línea de tiempo donde termina el cuadro
-    float re[kBins];
+    float re[kBins]; // medio: (L+R)/2 (o el promedio de todos los canales)
     float im[kBins];
+    // Lateral (L−R)/2, en 16 bits con una escala por cuadro: alcanza para saber
+    // qué se cancela en mono sin duplicar el tamaño de la comisaría.
+    float escalaLado;
+    int32_t reservadoLado;
+    int16_t lado[2 * kBins];
 };
 
 struct Intervalo
@@ -84,7 +98,8 @@ struct Lugar
     // Sentencia que dicta el Detective y ejecuta el Testigo.
     std::atomic<uint32_t> sentSeq;
     int32_t sentActiva, sentCondicion;
-    float sentLoHz, sentHiHz, sentDb, reservado2;
+    float sentLoHz, sentHiHz, sentDb;
+    int32_t sentTipo;
     std::atomic<int32_t> sentSuspendida; // Apelar: escuchar "antes"
 
     Cuadro cuadros[kFrames];
@@ -112,6 +127,7 @@ struct Meta
 struct DatosSentencia
 {
     bool activa = false;
+    int tipo = tipoEq;
     int condicion = condSiempre;
     float loHz = 0, hiHz = 0, db = 0;
 };
@@ -136,9 +152,11 @@ public:
     void escribirMeta (int lugar, int rol, int posicion, int paso, const juce::String& nombre, double sr);
     Meta leerMeta (int lugar) const;
 
-    /** reim: salida intercalada de juce::dsp::FFT::performRealOnlyForwardTransform. */
-    void escribirCuadro (int lugar, int64_t pos, const float* reim) noexcept;
-    bool leerCuadro (int lugar, int64_t indice, float* re, float* im) const noexcept;
+    /** reim: salida intercalada de juce::dsp::FFT::performRealOnlyForwardTransform (el medio).
+        reimLado: lo mismo para el lateral; nullptr si la pista es mono. */
+    void escribirCuadro (int lugar, int64_t pos, const float* reim, const float* reimLado = nullptr) noexcept;
+    bool leerCuadro (int lugar, int64_t indice, float* re, float* im,
+                     float* ladoRe = nullptr, float* ladoIm = nullptr) const noexcept;
     int64_t ultimoCuadro (int lugar) const noexcept;
 
     void publicarTabla (Tabla& t, const std::vector<Intervalo>& v);

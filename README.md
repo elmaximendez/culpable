@@ -21,13 +21,15 @@ Esta es la **v1**: sin ARA, con foco en **sibilancia y aspereza** de la voz. El 
 3. En la Víctima pegá la letra, elegí el género (código penal) y apretá **Abrir el caso**. Reproducí la toma entera. Al parar, se abre el expediente.
 4. En la **Sala de evidencias** cada ese es una bolsa con su fader. Ordenalas por peligro, escuchalas solas o en contexto (con el transporte parado), seleccioná varias (clic, Shift+clic, Cmd/Ctrl+clic) y bajalas juntas.
 5. **Sentencia sugerida** pone cada fader según el género sin pasar la constitución. **Ejecutar sentencia** la aplica. **Apelar** compara antes y después al mismo volumen; **Deshacer** vuelve atrás.
-6. En el master, el **Detective** te dice quién tiene la culpa de cada síntoma (barro, chillido, sibilancia, retumbe, tapa la voz) y, con **Ejecutar sentencia**, aplica el arreglo en el Testigo de cada culpable (por ejemplo, un recorte cortito en el hi-hat sólo cuando cae sobre una ese).
+6. En el master, el **Detective** te dice quién tiene la culpa de cada síntoma (barro, chillido, sibilancia, retumbe, tapa la voz, se cae en mono, pega en el limitador) y, con **Ejecutar sentencia**, aplica el arreglo en el Testigo de cada culpable: un recorte cortito en el hi-hat sólo cuando cae sobre una ese, achicar el estéreo de un sinte en la banda que se cancela, dar vuelta la polaridad de un canal o bajarle el ataque al bombo.
 
 ## Cómo funciona por dentro
 
-- **Comisaría** (`source/core/Comisaria.*`): memoria compartida (archivo mapeado en `/tmp/culpable` o `%TEMP%\Culpable`) donde todas las instancias publican su espectro. Funciona aunque el DAW cargue cada plugin en un proceso distinto.
+- **Comisaría** (`source/core/Comisaria.*`): memoria compartida (archivo mapeado en `/tmp/culpable` o `%TEMP%\Culpable`) donde todas las instancias publican su espectro: el medio (L+R)/2 y, en 16 bits, el lateral (L−R)/2. Funciona aunque el DAW cargue cada plugin en un proceso distinto.
 - **Sincronización**: cada instancia corta su audio en cuadros FFT alineados a la línea de tiempo del DAW (un cuadro termina en cada múltiplo de 1024 muestras), así el cuadro N de cada Testigo y del Detective son el mismo instante.
 - **Porcentajes**: no se compara la energía de cada pista por separado. Se **proyecta** cada pista sobre el master en cada bin (`Re(X·M*) / |M|²`), así los porcentajes suman 100 y una pista que cancela aparece en negativo. Antes se estima el fader y el paneo de cada pista (mínimos cuadrados no negativos sobre los últimos ~4 s), porque el Testigo escucha antes del fader.
+- **Se cae en mono**: al sumar a mono cada bin queda en |M|²; lo que no se cancela quedaría en max(|M|², |S|²). Un instrumento al centro o paneado a un costado no pierde nada; lo que se pierde por cancelación es max(0, |S|² − |M|²) (polaridad dada vuelta, ensanchadores con retardo). Se busca la octava que más pierde y se reparte esa pérdida entre las pistas con su medio y su lateral después del fader y del paneo (estimados por separado para L y R).
+- **Pega en el limitador**: se reconstruye la forma de onda de los últimos 2 s (la parte central de cada cuadro, sin la ventana) del master y de cada pista. En las muestras que quedan a menos de 2 dB del pico se reparte el pico entre las pistas (Σ x·m / Σ m²): es exacto y suma 100.
 - **Eses**: la Víctima baja cada ese con ganancia de banda completa y fundidos de 3 ms (sin crossover ni EQ), así que si no tocás un fader el audio queda idéntico. La aspereza se trata con un EQ dinámico que actúa sólo en esa vocal.
 - **Letra**: se alinea por secuencia (programación dinámica entre las consonantes que pueden sonar como ese y los eventos detectados). Es una aproximación: la alineación forzada fonema a fonema queda para una próxima versión.
 - **Evidencia alterada**: la Víctima guarda una huella de nivel cada 256 muestras y la compara con lo que suena; si cambia, avisa.
@@ -55,7 +57,8 @@ cmake --build build --config Release
 - ARA en la Víctima (v2): análisis instantáneo, reanálisis de lo editado y sentencias que se mueven con la región.
 - Alineación fonética real de la letra (español e inglés) y separación más fina de eses duras.
 - Delitos que faltan: palabras asesinadas, asfixia, desaparición en el estribillo, fuego amigo, suplantación, falso testimonio, prueba en el celular, abuso de autoridad.
-- Síntomas "Se cae en mono" y "Pega en el limitador", modos Patrulla, Reconstrucción de los hechos y Tablero de corcho.
+- Modos Patrulla, Reconstrucción de los hechos y Tablero de corcho.
+- Que el síntoma automático también detecte "Se cae en mono" y "Pega en el limitador" (hoy hay que elegirlos).
 - Calibrar los perfiles por género con tomas reales.
 
 ## Licencia de JUCE

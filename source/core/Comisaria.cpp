@@ -8,7 +8,7 @@ namespace culpable::bus
 namespace
 {
 constexpr uint32_t kMagia = 0x43554c50; // "CULP"
-constexpr uint32_t kVersion = 1;
+constexpr uint32_t kVersion = 2; // v2: lateral estéreo y tipo de sentencia
 
 juce::File archivoComisaria()
 {
@@ -127,7 +127,7 @@ int Comisaria::reclamar (int preferido)
         miFicha[i] = nueva;
         lugar.latidoMs.store (ahora);
         lugar.ultimoCuadro.store (std::numeric_limits<int64_t>::min());
-        escribirConSeq (lugar.sentSeq, [&] { lugar.sentActiva = 0; lugar.sentDb = 0; });
+        escribirConSeq (lugar.sentSeq, [&] { lugar.sentActiva = 0; lugar.sentTipo = tipoEq; lugar.sentDb = 0; });
         lugar.sentSuspendida.store (0);
         return true;
     };
@@ -200,7 +200,7 @@ Meta Comisaria::leerMeta (int i) const
     return m;
 }
 
-void Comisaria::escribirCuadro (int i, int64_t pos, const float* reim) noexcept
+void Comisaria::escribirCuadro (int i, int64_t pos, const float* reim, const float* reimLado) noexcept
 {
     if (mem == nullptr || i < 0 || i >= kSlots)
         return;
@@ -215,11 +215,26 @@ void Comisaria::escribirCuadro (int i, int64_t pos, const float* reim) noexcept
             c.re[k] = reim[2 * k];
             c.im[k] = reim[2 * k + 1];
         }
+        float maximo = 0.0f;
+        if (reimLado != nullptr)
+            for (int k = 0; k < 2 * kBins; ++k)
+                maximo = std::max (maximo, std::abs (reimLado[k]));
+        if (maximo > 0.0f)
+        {
+            c.escalaLado = maximo / 32767.0f;
+            const float inversa = 1.0f / c.escalaLado;
+            for (int k = 0; k < 2 * kBins; ++k)
+                c.lado[k] = (int16_t) std::lrint (reimLado[k] * inversa);
+        }
+        else
+        {
+            c.escalaLado = 0.0f;
+        }
     });
     lugar.ultimoCuadro.store (indice, std::memory_order_release);
 }
 
-bool Comisaria::leerCuadro (int i, int64_t indice, float* re, float* im) const noexcept
+bool Comisaria::leerCuadro (int i, int64_t indice, float* re, float* im, float* ladoRe, float* ladoIm) const noexcept
 {
     if (mem == nullptr || i < 0 || i >= kSlots)
         return false;
@@ -230,6 +245,15 @@ bool Comisaria::leerCuadro (int i, int64_t indice, float* re, float* im) const n
         pos = c.pos;
         std::memcpy (re, c.re, sizeof (float) * kBins);
         std::memcpy (im, c.im, sizeof (float) * kBins);
+        if (ladoRe != nullptr && ladoIm != nullptr)
+        {
+            const float escala = c.escalaLado;
+            for (int k = 0; k < kBins; ++k)
+            {
+                ladoRe[k] = (float) c.lado[2 * k] * escala;
+                ladoIm[k] = (float) c.lado[2 * k + 1] * escala;
+            }
+        }
     });
     return ok && pos == indice * kSalto;
 }
@@ -284,6 +308,7 @@ void Comisaria::escribirSentencia (int i, const DatosSentencia& s)
     escribirConSeq (lugar.sentSeq, [&]
     {
         lugar.sentActiva = s.activa ? 1 : 0;
+        lugar.sentTipo = s.tipo;
         lugar.sentCondicion = s.condicion;
         lugar.sentLoHz = s.loHz;
         lugar.sentHiHz = s.hiHz;
@@ -303,6 +328,7 @@ DatosSentencia Comisaria::leerSentencia (int i, uint32_t& seqVista, bool& cambio
     if (leerConSeq (lugar.sentSeq, [&]
         {
             s.activa = lugar.sentActiva != 0;
+            s.tipo = lugar.sentTipo;
             s.condicion = lugar.sentCondicion;
             s.loHz = lugar.sentLoHz;
             s.hiHz = lugar.sentHiHz;
