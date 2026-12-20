@@ -680,6 +680,19 @@ int main (int argc, char** argv)
         se.victima.setOrden (o);
     }
 
+    // La captura de la web: el caso abierto y la sentencia aplicada, antes de alterar la evidencia.
+    {
+        const auto artistaAntes = se.victima.artista;
+        se.victima.artista = "Lu";
+        se.victima.sobrio = true;
+        se.tocar (s, 1.0, 4.2);
+        std::unique_ptr<juce::AudioProcessorEditor> ev (se.victima.createEditor());
+        for (int k = 0; k < 40; ++k) Sesion::bombear (25);
+        capturar (*ev, carpeta.getChildFile ("victima-web.png"));
+        ev.reset();
+        se.victima.artista = artistaAntes;
+    }
+
     std::cout << "Evidencia alterada\n";
     {
         Senales otra = s;
