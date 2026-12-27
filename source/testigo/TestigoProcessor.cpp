@@ -88,6 +88,7 @@ void TestigoProcessor::updateTrackProperties (const TrackProperties& p)
 
 void TestigoProcessor::timerCallback()
 {
+    licencia->revisar();
     buzon.vaciarBasura();
     if (! comisaria->ok() || lugar < 0)
         return;
@@ -129,6 +130,8 @@ void TestigoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     const int n = buffer.getNumSamples();
     for (int c = getTotalNumInputChannels(); c < getTotalNumOutputChannels(); ++c)
         buffer.clear (c, 0, n);
+    if (! licencia->activa())
+        return; // sin activar, el audio pasa intacto
     if ((int) mono.size() < n)
         return;
 

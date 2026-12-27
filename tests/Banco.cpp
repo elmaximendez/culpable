@@ -538,6 +538,67 @@ int main (int argc, char** argv)
     const auto carpeta = juce::File (argc > 1 ? juce::String (argv[1]) : juce::String ("/tmp/culpable-capturas"));
     carpeta.createDirectory();
 
+    // Una licencia de prueba en una carpeta temporal: nunca toca la del equipo.
+    const auto carpetaLicencia = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("culpable-banco", {});
+    Licencia::usarCarpeta (carpetaLicencia);
+    juce::SharedResourcePointer<Licencia> licencia;
+    std::cout << "Licencia\n";
+    {
+        VictimaProcessor victima;
+        TestigoProcessor testigo;
+        DetectiveProcessor detective;
+        victima.prepareToPlay (kSr, 512);
+        auto a = victima.ajustesEq();
+        a.encendido = true;
+        a.personalidad = eq::grafico;
+        a.gra.db.fill (6.0f);
+        eq::escribirTodo (victima.parametros, a);
+        auto cambia = [&]
+        {
+            juce::Random r (1);
+            juce::MidiBuffer midi;
+            float maximo = 0;
+            for (int k = 0; k < 20; ++k)
+            {
+                juce::AudioBuffer<float> b (2, 512), copia;
+                for (int c = 0; c < 2; ++c)
+                    for (int i = 0; i < 512; ++i)
+                        b.setSample (c, i, 0.1f * (r.nextFloat() - 0.5f));
+                copia.makeCopyOf (b);
+                victima.processBlock (b, midi);
+                for (int c = 0; c < 2; ++c)
+                    for (int i = 0; i < 512; ++i)
+                        maximo = std::max (maximo, std::abs (b.getSample (c, i) - copia.getSample (c, i)));
+            }
+            return maximo;
+        };
+        CHEQUEAR (cambia() == 0.0f, "sin activar, el audio pasa idéntico (ni procesa ni se corta)");
+
+        std::unique_ptr<juce::AudioProcessorEditor> ev (victima.createEditor()), et (testigo.createEditor()), ed (detective.createEditor());
+        auto panel = [] (juce::AudioProcessorEditor& e) -> PanelActivacion*
+        {
+            for (auto* c : e.getChildren())
+                if (auto* p = dynamic_cast<PanelActivacion*> (c))
+                    return p;
+            return nullptr;
+        };
+        Sesion::bombear (300);
+        for (auto* e : { ev.get(), et.get(), ed.get() })
+            CHEQUEAR (panel (*e) != nullptr && panel (*e)->isVisible() && panel (*e)->getBounds() == e->getLocalBounds(), "el panel de activación tapa la ventana");
+        capturar (*ev, carpeta.getChildFile ("activar-victima.png"));
+        capturar (*ed, carpeta.getChildFile ("activar-detective.png"));
+        panel (*et)->mostrar (Licencia::Resultado::sinLugar);
+        capturar (*et, carpeta.getChildFile ("activar-testigo.png"));
+
+        const auto r = licencia->activar ("BANCO", [] (const juce::String&, bool)
+        { return Licencia::Respuesta { 200, R"({"success":true,"uses":1,"purchase":{"refunded":false}})" }; });
+        CHEQUEAR (r == Licencia::Resultado::activada, "se activa");
+        Sesion::bombear (500);
+        for (auto* e : { ev.get(), et.get(), ed.get() })
+            CHEQUEAR (! panel (*e)->isVisible(), "el panel se va solo al activar");
+        CHEQUEAR (cambia() > 0.001f, "activado, procesa");
+    }
+
     const auto s = generar (9.0);
     auto sesion = std::make_unique<Sesion>();
     auto& se = *sesion;
@@ -817,6 +878,7 @@ int main (int argc, char** argv)
 
     sesion.reset();
     sesionDos (carpeta);
+    carpetaLicencia.deleteRecursively();
     std::cout << (fallas == 0 ? "\nTODO OK\n" : "\nHAY FALLAS: " + std::to_string (fallas) + "\n");
     return fallas == 0 ? 0 : 1;
 }

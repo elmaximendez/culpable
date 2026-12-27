@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../core/Estilo.h"
+#include "../core/PanelActivacion.h"
 #include "EscenaEq.h"
 #include "LineaDeEses.h"
 #include "VictimaProcessor.h"
@@ -93,6 +94,8 @@ private:
     float barrido = 0.0f;
     int versionTemaVista = -1;
     int ticks = 0;
+
+    PanelActivacion activacion; // tapa todo hasta que se activa
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VictimaEditor)
 };

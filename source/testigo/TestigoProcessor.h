@@ -2,6 +2,7 @@
 
 #include "../core/Comisaria.h"
 #include "../core/Cuadrador.h"
+#include "../core/Licencia.h"
 
 namespace culpable
 {
@@ -87,6 +88,8 @@ private:
     float dbActual = 0.0f;
     std::atomic<float> nivel { -100.0f };
     int contador = 0;
+
+    juce::SharedResourcePointer<Licencia> licencia;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TestigoProcessor)
 };

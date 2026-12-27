@@ -132,6 +132,8 @@ DetectiveEditor::DetectiveEditor (DetectiveProcessor& p)
     addChildComponent (vistaReconstruccion);
     addChildComponent (vistaTablero);
 
+    addChildComponent (activacion);
+    activacion.setAlwaysOnTop (true);
     proc.addChangeListener (this);
     setResizable (true, true);
     setResizeLimits (960, 640, 1800, 1200);
@@ -268,6 +270,8 @@ void DetectiveEditor::timerCallback()
 
 bool DetectiveEditor::keyPressed (const juce::KeyPress& k)
 {
+    if (activacion.isVisible())
+        return false;
     if (k.getTextCharacter() == 'm' || k.getTextCharacter() == 'M' || k == juce::KeyPress::returnKey)
     {
         proc.marcar();
@@ -514,6 +518,7 @@ void DetectiveEditor::dibujarVeredicto (juce::Graphics& g, juce::Rectangle<float
 
 void DetectiveEditor::resized()
 {
+    activacion.setBounds (getLocalBounds());
     auto r = getLocalBounds();
     auto cab = r.removeFromTop (kCabecera).reduced (kMargen, 0).withSizeKeepingCentre (getWidth() - 2 * kMargen, 34);
     ajustesBoton.setBounds (cab.removeFromRight (92));

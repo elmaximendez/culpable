@@ -84,6 +84,17 @@ cmake --build build --config Release
 - Delitos que faltan: palabras asesinadas (necesita la alineación fonética) y falso testimonio.
 - Calibrar los perfiles por género y los umbrales de los síntomas nuevos con tomas y mezclas reales. Todo lo nuevo está probado en el banco simulado, no todavía en un DAW.
 
+## Activación
+
+Quien compra recibe una clave de Gumroad. Se activa una vez, desde cualquiera de los tres plugins, y vale para los tres (`source/core/Licencia.*`, `source/core/PanelActivacion.*`).
+
+- Cada clave sirve para **3 equipos**. Se conecta a Gumroad sólo al activar; después funciona sin internet.
+- Sin activar, el audio pasa intacto, pero los plugins no procesan ni analizan.
+- La activación queda en `%APPDATA%\Culpable\licencia.json` (Windows) o `~/Library/Application Support/Culpable/licencia.json` (Mac), atada a ese equipo.
+- En Gumroad, el contenido del producto tiene que tener el bloque **License key** (Content → Insert → License key). El `product_id` está en `Licencia.h`.
+- Una compra devuelta o en disputa no se puede activar. Si ya estaba activada, ese equipo sigue funcionando.
+- Las pruebas usan un Gumroad de mentira y una carpeta temporal: no gastan usos ni tocan la licencia del equipo.
+
 ## Licencia de JUCE
 
 JUCE se usa bajo AGPLv3 o licencia comercial. Para vender Culpable hace falta una licencia comercial de JUCE (la Starter es gratis por debajo de cierto nivel de facturación).

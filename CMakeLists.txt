@@ -45,7 +45,9 @@ set(CULPABLE_CORE
     source/core/Comisaria.cpp
     source/core/Ecualizador.cpp
     source/core/Cadena.cpp
-    source/core/Estilo.cpp)
+    source/core/Estilo.cpp
+    source/core/Licencia.cpp
+    source/core/PanelActivacion.cpp)
 
 function(culpable_configurar destino)
     target_compile_definitions(${destino} PUBLIC
@@ -58,7 +60,7 @@ function(culpable_configurar destino)
         target_compile_options(${destino} PRIVATE /utf-8)
     endif()
     target_link_libraries(${destino}
-        PRIVATE juce::juce_audio_utils juce::juce_dsp CulpableFuentes
+        PRIVATE juce::juce_audio_utils juce::juce_cryptography juce::juce_dsp CulpableFuentes
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 endfunction()
 
@@ -132,6 +134,7 @@ if(CULPABLE_TESTS)
     juce_add_console_app(CulpablePruebas PRODUCT_NAME "CulpablePruebas")
     target_sources(CulpablePruebas PRIVATE
         tests/Pruebas.cpp
+        source/core/Licencia.cpp
         source/core/Comisaria.cpp
         source/core/Ecualizador.cpp
         source/core/Cadena.cpp

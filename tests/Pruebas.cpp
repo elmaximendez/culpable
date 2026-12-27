@@ -1,11 +1,13 @@
 // Pruebas de la lógica de Culpable (sin DAW): letra, forense, proyección y comisaría.
 #include "core/Cuadrador.h"
+#include "core/Licencia.h"
 #include "detective/Investigacion.h"
 #include "victima/Dinamica.h"
 #include "victima/Forense.h"
 
 #include <functional>
 #include <iostream>
+#include <thread>
 
 using namespace culpable;
 
@@ -719,8 +721,112 @@ static void pruebaDinamica()
     CHEQUEAR (pPlana.lista && ! pPlana.ajustes.comp.encendido && ! pPlana.ajustes.sat.encendido, T ("propuesta para la aplastada: ") + pPlana.texto);
 }
 
+/** Un Gumroad de mentira, para no depender de internet ni de una clave real. */
+struct GumroadFalso
+{
+    int usos = 0, consultas = 0;
+    bool existe = true, sinRed = false;
+    juce::String compra = R"("refunded":false,"chargebacked":false,"disputed":false,"dispute_won":false)";
+
+    Licencia::Respuesta operator() (const juce::String&, bool contar)
+    {
+        ++consultas;
+        if (sinRed)
+            return {};
+        if (! existe)
+            return { 404, R"({"success":false,"message":"That license does not exist for the provided product."})" };
+        if (contar)
+            ++usos;
+        return { 200, "{\"success\":true,\"uses\":" + juce::String (usos) + ",\"purchase\":{" + compra + "}}" };
+    }
+};
+
+static void pruebaLicencia()
+{
+    using R = Licencia::Resultado;
+    std::cout << "Licencia\n";
+    const auto carpeta = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("culpable-licencia", {});
+    Licencia::usarCarpeta (carpeta);
+    {
+        Licencia a, b; // dos plugins distintos
+        GumroadFalso g;
+        auto consulta = [&g] (const juce::String& c, bool contar) { return g (c, contar); };
+        CHEQUEAR (! a.activa(), "sin archivo no está activa");
+        CHEQUEAR (a.activar ("  ", consulta) == R::claveVacia && g.consultas == 0, "clave vacía: ni pregunta");
+
+        g.existe = false;
+        CHEQUEAR (a.activar ("MALA", consulta) == R::claveInvalida && ! a.activa(), "clave que no existe");
+        g.existe = true;
+        g.sinRed = true;
+        CHEQUEAR (a.activar ("AAAA-BBBB", consulta) == R::sinConexion && ! a.activa(), "sin internet avisa y no activa");
+        g.sinRed = false;
+        CHEQUEAR (a.activar ("AAAA-BBBB", [] (const juce::String&, bool) { return Licencia::Respuesta { 502, "<html>" }; }) == R::errorServidor,
+                  "respuesta rota del servidor");
+        const auto limpia = g.compra;
+        g.compra = R"("refunded":true)";
+        CHEQUEAR (a.activar ("AAAA-BBBB", consulta) == R::reembolsada, "compra devuelta");
+        g.compra = R"("disputed":true,"dispute_won":false)";
+        CHEQUEAR (a.activar ("AAAA-BBBB", consulta) == R::reembolsada, "compra en disputa");
+        g.compra = limpia;
+        g.usos = 3;
+        CHEQUEAR (a.activar ("AAAA-BBBB", consulta) == R::sinLugar && g.usos == 3, "cuarto equipo: no entra ni suma usos");
+        g.usos = 2;
+        CHEQUEAR (a.activar (" aaaa-bbbb\n", consulta) == R::activada && a.activa() && g.usos == 3, "tercer equipo: entra");
+
+        const int antes = g.consultas;
+        CHEQUEAR (a.activar ("AAAA-BBBB", consulta) == R::activada && g.consultas == antes, "reactivar en el mismo equipo no gasta otro lugar");
+        juce::Thread::sleep (1100);
+        b.revisar();
+        CHEQUEAR (b.activa(), "el otro plugin se activa solo");
+        Licencia c;
+        CHEQUEAR (c.activa() && g.consultas == antes, "al volver a abrir sigue activa, sin internet");
+
+        // El archivo copiado de otro equipo (la firma no coincide)
+        const auto original = Licencia::archivo().loadFileAsString();
+        auto v = juce::JSON::parse (original);
+        v.getDynamicObject()->setProperty ("firma", juce::String::repeatedString ("0", 64));
+        Licencia::archivo().replaceWithText (juce::JSON::toString (v));
+        a.leerAhora();
+        CHEQUEAR (! a.activa(), "un archivo copiado de otro equipo no sirve");
+    }
+    {
+        // La consulta HTTP de verdad, contra un servidor local.
+        juce::StreamingSocket escucha;
+        CHEQUEAR (escucha.createListener (0, "127.0.0.1"), "servidor local");
+        juce::String pedido;
+        std::thread servidor ([&]
+        {
+            std::unique_ptr<juce::StreamingSocket> s (escucha.waitForNextConnection());
+            if (s == nullptr) return;
+            char buf[2048];
+            while (! pedido.contains ("increment_uses_count=") && s->waitUntilReady (true, 3000) == 1)
+            {
+                const int n = s->read (buf, sizeof (buf), false);
+                if (n <= 0) break;
+                pedido << juce::String::fromUTF8 (buf, n);
+            }
+            const juce::String cuerpo = R"({"success":false,"message":"no"})";
+            const auto r = "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
+                         + juce::String (cuerpo.length()) + "\r\n\r\n" + cuerpo;
+            s->write (r.toRawUTF8(), (int) r.getNumBytesAsUTF8());
+        });
+        Licencia l;
+        const auto r = l.consultar ("http://127.0.0.1:" + juce::String (escucha.getBoundPort()) + "/v2/licenses/verify", "AAAA-BBBB", false);
+        servidor.join();
+        std::cout << "  pedido: " << pedido.fromLastOccurrenceOf ("\r\n", false, false) << "\n";
+        CHEQUEAR (r.codigo == 404 && r.cuerpo.contains ("success"), "lee el cuerpo también cuando la clave no existe (404)");
+        CHEQUEAR (pedido.startsWith ("POST ") && pedido.containsIgnoreCase ("application/x-www-form-urlencoded")
+                      && pedido.contains ("license_key=AAAA-BBBB") && pedido.contains ("increment_uses_count=false")
+                      && pedido.contains ("product_id=" + juce::String (Licencia::kProducto).replace ("=", "%3D")),
+                  "manda producto, clave y contador como los espera Gumroad");
+    }
+    carpeta.deleteRecursively();
+    Licencia::usarCarpeta ({});
+}
+
 int main()
 {
+    pruebaLicencia();
     pruebaEcualizador();
     pruebaCadena();
     pruebaDinamica();

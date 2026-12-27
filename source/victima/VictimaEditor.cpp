@@ -187,6 +187,8 @@ VictimaEditor::VictimaEditor (VictimaProcessor& p)
     for (auto* b : { &sugerida, &ejecutar, &apelarAntes, &apelarDespues, &deshacer })
         addAndMakeVisible (*b);
 
+    addChildComponent (activacion);
+    activacion.setAlwaysOnTop (true);
     proc.addChangeListener (this);
     setResizable (true, true);
     setResizeLimits (980, 800, 2400, 1500);
@@ -490,6 +492,8 @@ void VictimaEditor::dibujarFicha (juce::Graphics& g)
 
 void VictimaEditor::paintOverChildren (juce::Graphics& g)
 {
+    if (activacion.isVisible())
+        return;
     using E = VictimaProcessor::Estado;
     const auto s = zonaPanel.toFloat();
 
@@ -532,6 +536,7 @@ void VictimaEditor::paintOverChildren (juce::Graphics& g)
 
 void VictimaEditor::resized()
 {
+    activacion.setBounds (getLocalBounds());
     auto r = getLocalBounds();
 
     // Cabecera: marca, estado | artista, código penal, ajustes

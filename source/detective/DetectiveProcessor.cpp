@@ -57,6 +57,8 @@ void DetectiveProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     const int n = buffer.getNumSamples();
     for (int c = getTotalNumInputChannels(); c < getTotalNumOutputChannels(); ++c)
         buffer.clear (c, 0, n);
+    if (! licencia->activa())
+        return; // sin activar, el audio pasa intacto
     if ((int) mono.size() < n)
         return;
 
@@ -103,6 +105,7 @@ void DetectiveProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
 void DetectiveProcessor::timerCallback()
 {
+    licencia->revisar();
     if (comisaria->ok() && lugar >= 0)
         comisaria->latido (lugar);
     patrullero->setGenero (genero);

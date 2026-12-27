@@ -315,6 +315,8 @@ void VictimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     const int canales = std::min (buffer.getNumChannels(), (int) eqEstado.size());
     for (int c = getTotalNumInputChannels(); c < getTotalNumOutputChannels(); ++c)
         buffer.clear (c, 0, n);
+    if (! licencia->activa())
+        return; // sin activar, el audio pasa intacto
 
     const auto pos = leerPosicion (getPlayHead());
     const bool corre = pos.valida && pos.reproduciendo;
@@ -528,6 +530,7 @@ void VictimaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 // ----------------------------------------------------------------------------
 void VictimaProcessor::timerCallback()
 {
+    licencia->revisar();
     buzon.vaciarBasura();
 
     if (comisaria->ok() && lugar >= 0)

@@ -52,6 +52,8 @@ TestigoEditor::TestigoEditor (TestigoProcessor& p) : AudioProcessorEditor (p), p
     addAndMakeVisible (apelar);
     addAndMakeVisible (anular);
 
+    addChildComponent (activacion);
+    activacion.setAlwaysOnTop (true);
     proc.addChangeListener (this);
     setSize (340, 240);
     sincronizar();
@@ -140,6 +142,7 @@ void TestigoEditor::paint (juce::Graphics& g)
 
 void TestigoEditor::resized()
 {
+    activacion.setBounds (getLocalBounds());
     auto r = getLocalBounds().reduced (22, 20);
     r.removeFromTop (30);
     nombre.setBounds (r.removeFromTop (26).translated (-4, 0));

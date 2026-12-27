@@ -2,6 +2,7 @@
 
 #include "../core/Comisaria.h"
 #include "../core/Cuadrador.h"
+#include "../core/Licencia.h"
 #include "../core/Perfiles.h"
 #include "../core/Ecualizador.h"
 #include "Dinamica.h"
@@ -255,6 +256,8 @@ private:
     int contadorDinamica = 0;
     bool alteradaAvisada = false;
     int version = 0;
+
+    juce::SharedResourcePointer<Licencia> licencia;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VictimaProcessor)
 };

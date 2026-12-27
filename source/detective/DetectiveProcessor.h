@@ -2,6 +2,7 @@
 
 #include "../core/Comisaria.h"
 #include "../core/Cuadrador.h"
+#include "../core/Licencia.h"
 #include "Investigacion.h"
 #include "Patrulla.h"
 
@@ -94,6 +95,8 @@ private:
     std::atomic<bool> antes { false };
     std::atomic<float> gananciaAntes { 1.0f };
     float compensacionDb = 0.0f;
+
+    juce::SharedResourcePointer<Licencia> licencia;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DetectiveProcessor)
 };
